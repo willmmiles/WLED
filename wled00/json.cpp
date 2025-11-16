@@ -1335,6 +1335,72 @@ void respondModeData(AsyncWebServerRequest* request) {
   });
 }
 
+// Generate a streamed JSON object listing all effects, without any gaps:
+// {"<name>":{"info":"<effect data>","id":<legacy id>},...}
+// Like respondModeData(), this sends the reply in blocks based on how much fits in the outbound
+// packet buffer; the only state kept between blocks is the next effect to send.
+void serveFxMap(AsyncWebServerRequest* request) {
+  auto effect = Effects::all().begin();
+  bool first = true, done = false;
+  request->sendChunked(CONTENT_TYPE_JSON,
+    [effect, first, done](uint8_t* data, size_t len, size_t) mutable -> size_t {
+      if (done) return 0;
+      size_t bytes_written = 0;
+      char lineBuffer[256];
+      const auto end = Effects::all().end();
+      while (effect != end) {
+        strncpy_P(lineBuffer, (*effect)->data, sizeof(lineBuffer)-1); // Copy to stack buffer for strchr
+        lineBuffer[sizeof(lineBuffer)-1] = '\0'; // terminate string (only needed if strncpy filled the buffer)
+        char* info = strchr(lineBuffer, '@');    // split name from effect data
+        if (info) *info++ = '\0';
+        else      info = lineBuffer + strlen(lineBuffer);
+
+        // Assemble one element; abandon it if it doesn't fit
+        size_t pos = 0;
+        bool fits = true;
+        auto emitRaw = [&](const char* s) {
+          size_t n = strlen(s);
+          if (fits && (pos + n <= len)) { memcpy(data + pos, s, n); pos += n; }
+          else fits = false;
+        };
+        auto emitString = [&](const char* s) {
+          size_t n = fits ? writeJSONString(data + pos, len - pos, s) : 0;
+          if (n) pos += n;
+          else fits = false;
+        };
+        emitRaw(first ? "{" : ",");
+        emitString(lineBuffer);
+        emitRaw(":{\"info\":");
+        emitString(info);
+        uint8_t id = Effects::getIdForEffect(*effect);
+        if (id < 255) {
+          char idBuffer[12];
+          snprintf(idBuffer, sizeof(idBuffer), ",\"id\":%u", (unsigned)id);
+          emitRaw(idBuffer);
+        }
+        emitRaw("}");
+        if (!fits) break;  // didn't fit; break loop and try again next packet
+
+        data += pos;
+        len -= pos;
+        bytes_written += pos;
+        first = false;
+        ++effect;
+      }
+
+      if ((effect == end) && (len >= 2)) {
+        if (first) *data++ = '{'; // empty list
+        *data = '}';
+        bytes_written += first ? 2 : 1;
+        done = true;
+      }
+
+      // buffer full, but effect list is not complete, try again on next ACK/poll.
+      if (bytes_written == 0) return RESPONSE_TRY_AGAIN;
+      return bytes_written;
+  });
+}
+
 // Global buffer locking response helper class (to make sure lock is released when AsyncJsonResponse is destroyed)
 class LockedJsonResponse: public AsyncJsonResponse {
   bool _holding_lock;
@@ -1377,6 +1443,7 @@ void serveJson(AsyncWebServerRequest* request)
   else if (url.indexOf("net")   > 0) subJson = json_target::networks;
   else if (url.indexOf("cfg")   > 0) subJson = json_target::config;
   else if (url.indexOf("pins")  > 0) subJson = json_target::pins;
+  else if (url.indexOf("fxmap") > 0) { serveFxMap(request); return; }
   #ifdef WLED_ENABLE_JSONLIVE
   else if (url.indexOf("live")     > 0) {
     serveLiveLeds(request);

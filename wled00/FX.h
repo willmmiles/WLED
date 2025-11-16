@@ -489,6 +489,7 @@ namespace Effects {
     const Effect* operator*() const;
     iterator& operator++();
     bool operator!=(const iterator& other) const { return _index != other._index; }
+    bool operator==(const iterator& other) const { return _index == other._index; }
   };
   struct asRange {
     iterator begin();
