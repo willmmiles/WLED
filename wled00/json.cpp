@@ -285,10 +285,17 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  byte fx = Effects::getIdForEffect(seg.effect);
-  if (getVal(elem["fx"], fx, 0, strip.getModeCount())) {
-    if (!presetId && currentPlaylist>=0) unloadPlaylist();
-    if (fx != Effects::getIdForEffect(seg.effect)) seg.setMode(fx, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
+  {
+    JsonVariant ef = elem["ef"];
+    byte fx = Effects::getIdForEffect(seg.effect);
+    if (ef.is<const char*>()) {
+      const Effect* new_effect = Effects::getEffectByName(ef.as<const char*>());
+      if (!presetId && currentPlaylist>=0) unloadPlaylist();
+      if (new_effect != seg.effect) seg.setEffect(new_effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
+    } else if (getVal(elem["fx"], fx, 0, strip.getModeCount())) {
+      if (!presetId && currentPlaylist>=0) unloadPlaylist();
+      if (fx != Effects::getIdForEffect(seg.effect)) seg.setMode(fx, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
+    }
   }
 
   getVal(elem["sx"], seg.speed);
@@ -621,6 +628,7 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   strcat(colstr, "]");
   root["col"] = serialized(colstr);
 
+  root["ef"] = seg.effect->getName();
   root["fx"]  = Effects::getIdForEffect(seg.effect);
   root["sx"]  = seg.speed;
   root["ix"]  = seg.intensity;

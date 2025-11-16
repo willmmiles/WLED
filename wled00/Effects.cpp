@@ -32,11 +32,29 @@ static const Effect* _findEffect(uint8_t id) {
   return nullptr;
 }
 
+// Returns nullptr if no effect has the given name (name_len characters, without the "@..." data)
+static const Effect* _findEffectByName(const char* name, size_t len) {
+  for (const Effect* e : Effects::all()) {
+    if (strncmp_P(name, e->data, len) == 0) {
+      char next = e->data[len];
+      if ((next == '@') || (next == 0)) return e;
+    }
+  }
+  return nullptr;
+}
+
 bool Effects::addEffect(const Effect* new_effect) {
   if (!new_effect) return false;
   auto id = getIdForEffect(new_effect);
   if (_findEffect(id)) {
     DEBUG_PRINTF_P("WARNING: effect id %u already in use, could not add effect: ", id);
+    DEBUG_PRINTLN(new_effect->data);
+    return false;
+  }
+  char name[128];
+  size_t name_len = new_effect->getName(name, sizeof(name));
+  if (_findEffectByName(name, name_len)) { // names identify effects in the JSON API, so they must be unique
+    DEBUG_PRINT("WARNING: effect name already in use, could not add effect: ");
     DEBUG_PRINTLN(new_effect->data);
     return false;
   }
@@ -69,7 +87,10 @@ uint8_t Effects::addEffect(const char *mode_name, effect_function mode_fn, uint8
   return id;
 }
 
-// const Effect* Effects::getEffectByName(const char* name) {}  TODO
+const Effect* Effects::getEffectByName(const char* name, size_t len) {
+  const Effect* e = _findEffectByName(name, len);
+  return e ? e : &builtinEffects[0]; // set solid mode, always the first element of the list
+}
 
 const Effect* Effects::getEffectById(uint8_t id) {
   const Effect* e = _findEffect(id);

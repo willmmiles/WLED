@@ -736,11 +736,14 @@ static int16_t extractEffectDefault(const char* data, const char *segVar)
   return atoi(stopPtr);
 }
 
+// select an effect by legacy id; unused ids select the next registered effect, or Solid if there is none
 Segment &Segment::setMode(uint8_t fx, bool loadDefaults) {
-  // skip unused ids: select the next registered effect, or Solid if there is none
   unsigned id = fx;
   while (id <= Effects::getHighestId() && Effects::getIdForEffect(Effects::getEffectById(id)) != id) id++;
-  const Effect* new_effect = Effects::getEffectById(id);
+  return setEffect(Effects::getEffectById(id), loadDefaults);
+}
+
+Segment &Segment::setEffect(const Effect* new_effect, bool loadDefaults) {
   if (effect != new_effect) {
     startTransition(strip.getTransition(), TRANSITION_KIND_EFFECT); // set effect transitions (always needs a segment copy for blending)
     effect = new_effect;

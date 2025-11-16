@@ -466,10 +466,12 @@ struct Effect {
 namespace Effects {
   extern const Effect* const builtinEffects;  // internal: table of MODE_COUNT built-in effects in flash; defined in FX.cpp
 
-  bool addEffect(const Effect* effect);     // add a statically allocated effect to the global list; fails if its id is already in use
+  bool addEffect(const Effect* effect);     // add a statically allocated effect to the global list; fails if its id or name is already in use
   uint8_t addEffect(const char *mode_name, effect_function mode_fn, uint8_t id);  // Add a non-static effect to the list; returns id, or 255 on failure
 
-  const Effect* getEffectByName(const char* name);
+  const Effect* getEffectByName(const char* name, size_t name_len);   // Returns an effect pointer by name; if not found, returns first effect
+  inline const Effect* getEffectByName(const char* name) { return getEffectByName(name, strlen(name)); }
+
   const Effect* getEffectById(uint8_t id);    // Returns an effect pointer by id number; if not found, returns first effect
   inline uint8_t getIdForEffect(const Effect* effect) { return effect->id; }   // Returns the ID number assigned to an effect, or 255 if none available
   uint8_t getHighestId(); // Returns the highest assigned ID value; often used by older code to iterate through fx by id
@@ -756,7 +758,8 @@ class Segment {
     Segment &setCCT(uint16_t k);
     Segment &setOpacity(uint8_t o);
     Segment &setOption(uint8_t n, bool val);
-    Segment &setMode(uint8_t fx, bool loadDefaults = false);
+    Segment &setEffect(const Effect* effect, bool loadDefaults = false);
+    Segment &setMode(uint8_t fx, bool loadDefaults = false);  // select by legacy id
     Segment &setPalette(uint8_t pal);
     Segment &setName(const char* name);
     void    refreshLightCapabilities() const;
