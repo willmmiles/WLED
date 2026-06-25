@@ -943,21 +943,45 @@ void serializeInfo(JsonObject root)
   root["ip"] = s;
 }
 
-static json_chunked::WriteResult json_int32_list(uint8_t* dest, size_t maxLen, const uint8_t val[4])  {
+static size_t json_int32_list(uint8_t* dest, size_t maxLen, const uint8_t val[4])  {
   int r = snprintf_P((char*)dest, maxLen, "[%d,%d,%d,%d]", val[0], val[1], val[2], val[3]);
-  return (r <= maxLen) ? json_chunked::WriteResult{true, (size_t) r} : json_chunked::WriteResult{false, 0};
+  return (r <= (int) maxLen) ? r : 0;
 }
 
-// streamPalette16: streams a CRGBPalette16 as [[pos,r,g,b], ...].
-// palette must outlive the returned Element (all call sites pass stable globals/members).
-static json_chunked::Element streamPalette16(const CRGBPalette16& palette) {
+// streamPalette16: streams a runtime palette as [[pos,r,g,b], ...].
+// Custom and usermod palettes live in std::vectors that can be reloaded or edited
+// (loadCustomPalettes(), removeUsermodPalettes()) while the response streams, so
+// the writer captures an index plus a lookup function rather than a reference,
+// and re-checks bounds on every entry: a shrunken vector is never indexed past
+// its end (a vanished palette streams as black).
+// KNOWN RISK: there is no palette lock.  On ESP32 a reload on another task can
+// reallocate the vector during a single entry read, so that read may return
+// stale or garbled colors.  The access is read-only, so the worst case is bad
+// preview data, not corruption.  TODO: replace with a real palette lock.
+typedef const CRGBPalette16* (*PaletteLookup)(size_t);
+static const CRGBPalette16* customPaletteAt(size_t i)  { return i < customPalettes.size()  ? &customPalettes[i]          : nullptr; }
+static const CRGBPalette16* usermodPaletteAt(size_t i) { return i < usermodPalettes.size() ? &usermodPalettes[i].palette : nullptr; }
+
+static json_chunked::Element streamPalette16(PaletteLookup lookup, size_t pal) {
   return writeJSONList(0, 16,
     // Indexes are ints because CRGBPalette16 operator[] doesn't accept size_t
-    [&palette](int idx) -> Element {
-      std::array<uint8_t,4> e = {uint8_t(idx<<4), palette[idx].red, palette[idx].green, palette[idx].blue};
-      return Element { [e](uint8_t* dest, size_t maxLen) -> json_chunked::WriteResult {
-        return json_int32_list((uint8_t*)dest, maxLen, e.data());
-      }};
+    [lookup, pal](int idx, uint8_t* dest, size_t maxLen) -> size_t {
+      const CRGBPalette16* palette = lookup(pal);
+      const CRGB c = palette ? (*palette)[idx] : CRGB(0);
+      std::array<uint8_t,4> e = {uint8_t(idx<<4), c.red, c.green, c.blue};
+      return json_int32_list((uint8_t*)dest, maxLen, e.data());
+    });
+}
+
+// PROGMEM palette (TProgmemRGBPalette16): captures a pointer to the flash
+// array and reads each 0x00RRGGBB entry on demand, with no RAM copy.
+static json_chunked::Element streamPalette16(const TProgmemRGBPalette16& palette) {
+  const uint32_t* pal = palette;
+  return writeJSONList(0, 16,
+    [pal](int idx, uint8_t* dest, size_t maxLen) -> size_t {
+      const uint32_t c = pgm_read_dword(pal + idx);
+      std::array<uint8_t,4> e = {uint8_t(idx<<4), uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)};
+      return json_int32_list((uint8_t*)dest, maxLen, e.data());
     });
 }
 
@@ -975,29 +999,26 @@ static json_chunked::Element makePaletteArrayWriter(size_t i, size_t palettesCou
   }
 
   // Custom palettes
-  if (i >= palettesCount + umPalettesCount)   return streamPalette16(customPalettes[i - palettesCount - umPalettesCount]);
+  if (i >= palettesCount + umPalettesCount)   return streamPalette16(customPaletteAt,  i - palettesCount - umPalettesCount);
   // Usermod palettes
-  if (i >= palettesCount)                      return streamPalette16(usermodPalettes[i - palettesCount].palette);
+  if (i >= palettesCount)                      return streamPalette16(usermodPaletteAt, i - palettesCount);
   // FastLED fixed palettes
   if (i < DYNAMIC_PALETTE_COUNT + FASTLED_PALETTE_COUNT) return streamPalette16(*fastledPalettes[i - DYNAMIC_PALETTE_COUNT]);
 
-  // Gradient palette: packed uint8_t entries in PROGMEM — may be unaligned.
-  // pgm_read_dword reads the pointer out of the PROGMEM array; the pointer itself
-  // is used only for iteration (++ advances by sizeof==4, no dereference).
-  // Each field is read safely with pgm_read_byte in the callback.
+  // Gradient palette: 4-byte {index,r,g,b} entries in PROGMEM, terminated by index 255.
+  // The gGradientPalettes pointer table is dword aligned, so it is read directly.
+  // Entries are read whole with pgm_read_dword, the same access fastled_slim's
+  // CRGBPalette16 gradient constructor uses on these arrays.
   {
-    // The pointer to the palette is dword aligned, so no need for pgm_read_dword here
     const TRGBGradientPaletteEntryUnion* begin_ent = (const TRGBGradientPaletteEntryUnion*) gGradientPalettes[i - (DYNAMIC_PALETTE_COUNT + FASTLED_PALETTE_COUNT)];
     const TRGBGradientPaletteEntryUnion* end_ent = begin_ent;
     while (pgm_read_byte(&end_ent->index) != 255) end_ent++;
-    end_ent++;  // advance past the terminator so [begin_ent, end_ent) is inclusive
-    return writeJSONList(begin_ent, end_ent,
-      [](const TRGBGradientPaletteEntryUnion* ent) -> Element {
+    end_ent++;  // advance past the terminator so [begin_ent, end_ent) is inclusive    
+    return writeJSONList(0, end_ent - begin_ent,
+      [begin_ent](int idx, uint8_t* dest, size_t maxLen) -> size_t {
         TRGBGradientPaletteEntryUnion e;
-        e.dword = pgm_read_dword(ent); // read the whole entry at once
-        return Element { [e](uint8_t* dest, size_t maxLen) -> json_chunked::WriteResult  {
-          return json_int32_list((uint8_t*)dest, maxLen, e.bytes);
-        }};
+        e.dword = pgm_read_dword(begin_ent + idx); // read the whole entry at once
+        return json_int32_list((uint8_t*)dest, maxLen, e.bytes);
       });
   }
 }
@@ -1171,27 +1192,15 @@ static json_chunked::Element writePinItem(int gpio) {
     }
   }
 
-  return writeJSONObject(fields->begin(), fields->end(),
-    [fields](KVVec::iterator it) -> KeyValuePair { return *it; });
+  return writeJSONObject(0U, fields->size(),
+    [fields](size_t i) -> KeyValuePair { return std::move((*fields)[i]); });
 }
 
 static Element writePins() {
-  constexpr int ENUM_PINS = WLED_NUM_PINS;
+  constexpr size_t ENUM_PINS = WLED_NUM_PINS;
   return writeJSONObject(size_t(0), size_t(1),
     [](size_t) -> KeyValuePair {
-      return KeyValuePair{ "pins", writeJSONList(int(0), ENUM_PINS, writePinItem) };
-    });
-}
-
-static Element writeModeData() {
-  return writeJSONList(size_t(0), size_t(strip.getModeCount()),
-    [](size_t i, uint8_t* dest, size_t maxLen) -> size_t {
-      // Extract the portion of ModeData after the '@' character
-      char buf[256];
-      strncpy_P(buf, strip.getModeData(i), sizeof(buf) - 1);
-      buf[sizeof(buf) - 1] = '\0';
-      const char* p = strchr(buf, '@');
-      return quoteJsonString(dest, maxLen, p ? p + 1 : "");
+      return KeyValuePair{ "pins", writeJSONList(size_t(0), ENUM_PINS, writePinItem) };
     });
 }
 
@@ -1212,6 +1221,18 @@ static Element writeNodes() {
         })
     }
   });
+}
+
+static Element writeModeData() {
+  return writeJSONList(size_t(0), size_t(strip.getModeCount()),
+    [](size_t i, uint8_t* dest, size_t maxLen) -> size_t {
+      // Extract the portion of ModeData after the '@' character
+      char buf[256];
+      strncpy_P(buf, strip.getModeData(i), sizeof(buf) - 1);
+      buf[sizeof(buf) - 1] = '\0';
+      const char* p = strchr(buf, '@');
+      return quoteJsonString(dest, maxLen, p ? p + 1 : "");
+    });
 }
 
 static Element writeModeNames() {
