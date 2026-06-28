@@ -55,7 +55,7 @@
  *    makeItem: (Iterator) -> KeyValuePair
  *
  *  writeJSONObject({kvpair, kvpair, …})
- *    Initializer-list form; items are evaluated at the call site (eager Element
+ *    Braced-list form; items are evaluated at the call site (eager Element
  *    construction, lazy byte-writing).  Returns Element so the result can be
  *    used as a nested value or passed to respondJSONChunked.
  *
@@ -68,7 +68,7 @@
  *
  *  respondJSONList / respondJSONObject
  *    Convenience wrappers: construct the writer and call respondJSONChunked.
- *    respondJSONObject also has an initializer-list overload.
+ *    respondJSONObject also has a braced-list overload.
  *
  * Lifetime
  * --------
@@ -85,10 +85,16 @@
 #include <functional>
 #include <initializer_list>
 #include <type_traits>
-#include <vector>
+#include <valarray>
 #include <ESPAsyncWebServer.h>
 #include "src/dependencies/json/ArduinoJson-v6.h"
 #include "src/dependencies/json/AsyncJson-v6.h"   // ChunkPrint
+
+#if __cplusplus >= 201402L
+  #define JC_CAPTURE_BY_MOVE(x) x = std::move(x)
+#else
+  #define JC_CAPTURE_BY_MOVE(x) x 
+#endif  
 
 
 namespace json_chunked {
@@ -558,34 +564,35 @@ writeJSONObject(Iterator begin, Iterator end, KeyCb keyCb, ValueCb valCb) {
 }
 
 
-// Initializer-list form: writeJSONObject({ {"key", val}, {"key2", val2} })
-// Items (KeyValuePair values) are constructed at the call site and copied into a
-// heap vector so the returned Element can outlive the current stack frame (needed
+// Braced-list form: writeJSONObject({ {"key", val}, {"key2", val2} })
+// Items (KeyValuePair values) are constructed at the call site and moved into a
+// heap array so the returned Element can outlive the current stack frame (needed
 // because sendChunked fires its callback asynchronously after this function returns).
-inline Element writeJSONObject(std::initializer_list<KeyValuePair> items) {
-  typedef std::vector<KeyValuePair> KVVec;
-#if __cplusplus >= 201402L  
-  KVVec vec(items.begin(), items.end());
-  return writeJSONObject(size_t{0}, vec.size(),
-      [vec = std::move(vec)](size_t i) -> KeyValuePair { return std::move(vec[i]); });
-#else
-  std::shared_ptr<KVVec> vec = std::make_shared<KVVec>(items.begin(), items.end());
-  return writeJSONObject(size_t{0}, vec->size(),
-      [vec](size_t i) -> KeyValuePair { return std::move((*vec)[i]); });
-#endif      
+// The braced list binds to a non-const array rvalue reference rather than a
+// std::initializer_list (whose elements are const), so items are moved, not
+// cloned.  The per-N template below only forwards to this non-template core.
+inline Element writeJSONObjectMove(KeyValuePair* items, size_t count) {
+  // TODO: replace with an allocation-safe class.  std::valarray allocates with
+  // plain operator new, so this is the one json_chunked allocation that cannot
+  // fail soft (OOM aborts / resets) -- unlike inplace_fn's nothrow path.
+  // Alternatives tried (shared_ptr, vector, per-N std::array, a chain of inplace_fn
+  // closures, fixed capacity) either keep the allocation problem, increase code or
+  // memory size, or limit the item count.
+  std::valarray<KeyValuePair> vec(count);
+  for (size_t i = 0; i < count; ++i) vec[i] = std::move(items[i]);
+  return writeJSONObject(size_t{0}, count,
+      [JC_CAPTURE_BY_MOVE(vec)](size_t i) -> KeyValuePair { return std::move(vec[i]); });
 }
+
+template<size_t N>
+inline Element writeJSONObject(KeyValuePair (&&items)[N]) { return writeJSONObjectMove(items, N); }
 
 // ── respondJSONChunked ────────────────────────────────────────────────────────
 // Core responder: pipes any Element into request->sendChunked.
 
 void respondJSONChunked(AsyncWebServerRequest* request, Element writer) {    
   request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
-#if __cplusplus >= 201402L
-    [writer = std::move(writer)]
-#else
-    [writer]
-#endif    
-    (uint8_t* data, size_t len, size_t) mutable -> size_t {
+    [JC_CAPTURE_BY_MOVE(writer)] (uint8_t* data, size_t len, size_t) mutable -> size_t {
       WriteResult r = writer(data, len);
       return r.count;
     });
@@ -610,8 +617,9 @@ void respondJSONObject(AsyncWebServerRequest* request, Iterator begin, Iterator 
   respondJSONChunked(request, writeJSONObject(begin, end, keyCb, valCb));
 }
 
-inline void respondJSONObject(AsyncWebServerRequest* request, std::initializer_list<KeyValuePair> items) {
-  respondJSONChunked(request, writeJSONObject(items));
+template<size_t N>
+inline void respondJSONObject(AsyncWebServerRequest* request, KeyValuePair (&&items)[N]) {
+  respondJSONChunked(request, writeJSONObjectMove(items, N));
 }
 
 
