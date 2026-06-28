@@ -1,3 +1,4 @@
+
 #include "wled.h"
 #include "json_chunked.h"
 
@@ -1146,32 +1147,31 @@ static json_chunked::Element writePinItem(int gpio) {
 
   // Build fields dynamically; all values are read eagerly here on the calling
   // stack, then moved into a shared_ptr for the async streaming lifetime.
-  using KVVec = std::vector<KeyValuePair>;
-  auto fields = std::make_shared<KVVec>();
-  fields->reserve(9);
-  fields->push_back({"p", gpio});
-  fields->push_back({"c", caps});
-  fields->push_back({"a", isAllocated});
+  std::array<KeyValuePair, 9> fields; // 9 is largest number of fields we may write for a pin (see below)
+  auto num_fields = 0U;
+  fields[num_fields++] = {"p", gpio};
+  fields[num_fields++] = {"c", caps};
+  fields[num_fields++] = {"a", isAllocated};
 
   if (isAllocated) {
     PinOwner owner      = PinManager::getPinOwner(gpio);
     int      buttonIndex = PinManager::getButtonIndex(gpio);
-    fields->push_back({"o", static_cast<uint8_t>(owner)});
-    fields->push_back({"n", String(PinManager::getPinOwnerName(gpio))});
+    fields[num_fields++] = {"o", static_cast<uint8_t>(owner)};
+    fields[num_fields++] = {"n", String(PinManager::getPinOwnerName(gpio))};
     if (owner == PinOwner::Relay) {
-      fields->push_back({"m", 1});
-      fields->push_back({"s", digitalRead(rlyPin)});
+      fields[num_fields++] = {"m", 1};
+      fields[num_fields++] = {"s", digitalRead(rlyPin)} ;
     } else if (buttonIndex >= 0) {
-      fields->push_back({"m", 0});
-      fields->push_back({"t", buttons[buttonIndex].type});
-      fields->push_back({"s", isButtonPressed(buttonIndex) ? 1 : 0});
+      fields[num_fields++] = {"m", 0};
+      fields[num_fields++] = {"t", buttons[buttonIndex].type};
+      fields[num_fields++] = {"s", isButtonPressed(buttonIndex) ? 1 : 0};
       #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
       if (buttons[buttonIndex].type == BTN_TYPE_TOUCH || buttons[buttonIndex].type == BTN_TYPE_TOUCH_SWITCH) {
         if (digitalPinToTouchChannel(gpio) >= 0) {
           #ifdef SOC_TOUCH_VERSION_2
-          fields->push_back({"r", touchRead(gpio) >> 4});
+          fields[num_fields++] = {"r", touchRead(gpio) >> 4};
           #else
-          fields->push_back({"r", touchRead(gpio)});
+          fields[num_fields++] = {"r", touchRead(gpio)};
           #endif
         }
       }
@@ -1184,16 +1184,16 @@ static json_chunked::Element writePinItem(int gpio) {
         if (digitalPinToAnalogChannel(gpio) >= 0) analogRaw = (analogRead(gpio) >> 4);
         #endif
         if (buttons[buttonIndex].type == BTN_TYPE_ANALOG_INVERTED) analogRaw = 255 - analogRaw;
-        fields->push_back({"r", analogRaw});
+        fields[num_fields++] = {"r", analogRaw};
       }
     } else if (owner == PinOwner::BusOnOff || owner == PinOwner::UM_MultiRelay) {
-      fields->push_back({"m", 1});
-      fields->push_back({"s", digitalRead(gpio)});
+      fields[num_fields++] = {"m", 1};
+      fields[num_fields++] = {"s", digitalRead(gpio)};
     }
   }
 
-  return writeJSONObject(0U, fields->size(),
-    [fields](size_t i) -> KeyValuePair { return std::move((*fields)[i]); });
+  return writeJSONObject(0U, num_fields,
+    [JC_CAPTURE_BY_MOVE(fields)](size_t i) mutable -> KeyValuePair { return std::move(fields[i]); });
 }
 
 static Element writePins() {
@@ -1206,19 +1206,26 @@ static Element writePins() {
 
 static Element writeNodes() {
   // Produces {"nodes":[{"name":..,"type":N,"ip":..,"age":N,"vid":N},...]}
+  // Nodes has no lock and is modified from other tasks (udp.cpp); following map
+  // iterators or node references held across writer calls has caused crashes.
+  // Instead the cursor is the node key itself (uint8_t unit id, walked 0-255):
+  // each item looks its key up afresh, copies what it needs, and holds nothing.
+  // Absent or IP-less keys produce an immediately-done writer, which is skipped.
+  // TODO: some kind of locking on Nodes...
   return writeJSONObject({
-    { "nodes", writeJSONList(Nodes.begin(), Nodes.end(),
-        [](NodesMap::iterator it) -> json_chunked::Element {
-          if (it->second.ip[0] == 0)
-            return json_chunked::Element([](uint8_t*, size_t) -> WriteResult { return {true, 0}; });
-          return writeJSONObject({
-            { "name",   String(it->second.nodeName) },
-            { "type",   it->second.nodeType         },
-            { "ip",     it->second.ip.toString()    },
-            { F("age"), it->second.age              },
-            { F("vid"), it->second.build            }
-          });
-        })
+    { "nodes", writeJSONList(0U, 256U, [](unsigned key) -> json_chunked::Element {
+        auto it = Nodes.find(key);
+        if (it == Nodes.end() || it->second.ip[0] == 0)
+          return [](uint8_t*, size_t) -> WriteResult { return {true, 0}; };
+        const NodeStruct& node = it->second;
+        return writeJSONObject({
+          { "name",   node.nodeName         },
+          { "type",   node.nodeType         },
+          { "ip",     node.ip.toString()    },
+          { "age",    node.age              },
+          { "vid",    node.build            }
+        });
+      })
     }
   });
 }
