@@ -221,11 +221,13 @@ class inplace_fn<Ret(Args...)> {
     void  (*destroy)(void*);       // destroy + free a heap target
   };
 
+  struct alignas(long long) Storage { unsigned char bytes[N]; };  // C++11; std::aligned_storage is deprecated in C++23
+
   // ops_ == nullptr : target lives inline in buf_ and is trivially copyable
   //                   (copy = memcpy(buf_), destroy = no-op).
   // ops_ != nullptr : target lives on the heap at ptr_; use ops_ to copy/destroy.
   union {
-    typename std::aligned_storage<N, alignof(long long)>::type buf_;
+    Storage buf_;
     void* ptr_;
   };
   Ret       (*invoke_)(const void*, Args...);
@@ -266,7 +268,7 @@ class inplace_fn<Ret(Args...)> {
   void swap_storage(inplace_fn& o) noexcept {     // both states are trivially relocatable
     std::swap(invoke_, o.invoke_);
     std::swap(ops_, o.ops_);
-    typename std::aligned_storage<N, alignof(long long)>::type t;
+    Storage t;
     std::memcpy(&t, &buf_, N); std::memcpy(&buf_, &o.buf_, N); std::memcpy(&o.buf_, &t, N);
   }
 
