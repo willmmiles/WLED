@@ -70,6 +70,21 @@
  *    Convenience wrappers: construct the writer and call respondJSONChunked.
  *    respondJSONObject also has an initializer-list overload.
  *
+ *  toFillerResult(WriteResult, maxLen)
+ *    Maps a WriteResult to the AsyncWebServer filler return convention.  Use it
+ *    in any custom response or sendChunked callback that drives an Element.
+ *
+ * Item size limit
+ * ---------------
+ * A writer that cannot split its output (direct writeJSONList callbacks,
+ * quoted strings) must fit its item in a single buffer.  The buffer offered
+ * varies per call with the free TCP send window and heap; the largest size that
+ * is always eventually offered is MAX_ITEM_SIZE (TCP_MSS minus chunk framing).
+ * An item that doesn't fit in a smaller buffer is retried later; an item that
+ * doesn't fit in MAX_ITEM_SIZE can never be sent, and the response ends there
+ * (truncated JSON).  JsonVariant and PROGMEM writers split across calls and are
+ * not subject to this limit.
+ *
  * Lifetime
  * --------
  * The sendChunked lambda captures the outer writer by value.  Any per-item
@@ -141,6 +156,23 @@ struct WriteResult {
   bool   done;
   size_t count;
 };
+
+// ── toFillerResult ────────────────────────────────────────────────────────────
+// Largest buffer every response is guaranteed to eventually be offered: the
+// response buffer falls back to TCP_MSS under heap pressure, and chunked
+// framing ("%04x\r\n" + "\r\n") takes 8 bytes of it.
+static constexpr size_t MAX_ITEM_SIZE = TCP_MSS - 8;
+
+// Translate a WriteResult to the AsyncWebServer filler return convention:
+//   bytes written → that count;  done with nothing left → 0 (end of response);
+//   no progress   → RESPONSE_TRY_AGAIN if a later call may offer a larger buffer,
+//                   otherwise 0: the item exceeds MAX_ITEM_SIZE and is unsendable.
+inline size_t toFillerResult(const WriteResult& r, size_t maxLen) {
+  if (r.done || r.count) return r.count;
+  if (maxLen < MAX_ITEM_SIZE) return RESPONSE_TRY_AGAIN;
+  DEBUG_PRINTF_P(PSTR("json_chunked: item exceeds %u byte buffer, response truncated\n"), (unsigned) maxLen);
+  return 0;
+}
 
 
 // ── is_element_fn ─────────────────────────────────────────────────────────────
@@ -670,8 +702,7 @@ inline Element writeJSONObject(std::initializer_list<KeyValuePair> items) {
 void respondJSONChunked(AsyncWebServerRequest* request, Element writer) {    
   request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
     [JC_CAPTURE_BY_MOVE(writer)] (uint8_t* data, size_t len, size_t) mutable -> size_t {
-      WriteResult r = writer(data, len);
-      return r.count;
+      return toFillerResult(writer(data, len), len);
     });
 }
 
