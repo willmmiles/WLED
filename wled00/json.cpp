@@ -1200,8 +1200,8 @@ static Element writeNodes() {
 #else
     [nodes]
 #endif    
-      (size_t idx) -> json_chunked::Element {
-          auto& node = nodes[idx];
+      (size_t nodeIndex) -> json_chunked::Element {
+          auto& node = nodes[nodeIndex];
           return writeJSONObject({
             { "name",   node.nodeName },
             { "type",   node.nodeType         },
