@@ -355,7 +355,7 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
       selseg.setOpacity(udpIn[10+ofs]);
       if (applyEffects) {
         DEBUG_PRINTF_P("Apply effect: %u\n", id);
-        selseg.setMode(udpIn[11+ofs]);
+        if (udpIn[11+ofs] != Effects::NO_ID) selseg.setMode(udpIn[11+ofs]); // the sender's effect has no legacy id: keep ours
         selseg.speed     = udpIn[12+ofs];
         selseg.intensity = udpIn[13+ofs];
       }
@@ -407,7 +407,7 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
       Segment& seg = strip.getSegment(i);
       if (!seg.isActive() || !seg.isSelected()) continue;
       if (applyEffects) {
-        seg.setMode(udpIn[8]);
+        if (udpIn[8] != Effects::NO_ID) seg.setMode(udpIn[8]); // the sender's effect has no legacy id: keep ours
         seg.speed = udpIn[9];
         if (version > 2) seg.intensity = udpIn[16];
       }
