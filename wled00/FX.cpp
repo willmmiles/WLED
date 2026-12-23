@@ -896,7 +896,7 @@ static void chase(uint32_t color1, uint32_t color2, uint32_t color3, bool do_pal
   uint16_t counter = strip.now * ((SEGMENT.speed >> 2) + 1);
   uint16_t a = (counter * SEGLEN) >> 16;
 
-  bool chase_random = (Effects::getIdForEffect(SEGMENT.effect) == FX_MODE_CHASE_RANDOM);
+  bool chase_random = (SEGMENT.effect == Effects::builtin(FX_MODE_CHASE_RANDOM));
   if (chase_random) {
     if (a < SEGENV.step) //we hit the start again, choose new color for Chase random
     {

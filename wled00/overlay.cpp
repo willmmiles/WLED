@@ -96,7 +96,7 @@ void handleOverlayDraw() {
     for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
       const Segment& segment = strip.getSegment(i);
       if (!segment.isActive()) continue;
-      if (Effects::getIdForEffect(segment.effect) > 0 || segment.colors[0] > 0) {
+      if (segment.effect != Effects::builtin(FX_MODE_STATIC) || segment.colors[0] > 0) {
         return;
       }
     }

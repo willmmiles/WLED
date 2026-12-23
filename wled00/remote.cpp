@@ -121,9 +121,9 @@ static void setOff() {
   }
 }
 
-static void presetWithFallback(uint8_t presetID, uint8_t effectID, uint8_t paletteID) {
+static void presetWithFallback(uint8_t presetID, const Effect* effect, uint8_t paletteID) {
   resetNightMode();
-  applyPresetWithFallback(presetID, CALL_MODE_BUTTON_PRESET, effectID, paletteID);
+  applyPresetWithFallbackEffect(presetID, CALL_MODE_BUTTON_PRESET, effect, paletteID);
 }
 
 // this function follows the same principle as decodeIRJson()
@@ -164,7 +164,7 @@ static bool remoteJson(int button)
         parsed = true;
       } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
-        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
+        const Effect* p2 = Effects::getEffectByLegacyId(fdo["FX"] | hw_random8(strip.getModeCount() -1));
         uint8_t p3 = fdo["FP"] | 0;
         presetWithFallback(p1, p2, p3);
         parsed = true;
@@ -225,13 +225,13 @@ void handleRemote() {
     switch (ESPNowButton) {
       case WIZMOTE_BUTTON_ON             : setOn();                                         break;
       case WIZMOTE_BUTTON_OFF            : setOff();                                        break;
-      case WIZMOTE_BUTTON_ONE            : presetWithFallback(1, FX_MODE_STATIC,        0); break;
-      case WIZMOTE_BUTTON_TWO            : presetWithFallback(2, FX_MODE_BREATH,        0); break;
-      case WIZMOTE_BUTTON_THREE          : presetWithFallback(3, FX_MODE_FIRE_FLICKER,  0); break;
-      case WIZMOTE_BUTTON_FOUR           : presetWithFallback(4, FX_MODE_RAINBOW,       0); break;
-      case WIZMOTE_BUTTON_FIVE           : presetWithFallback(5, FX_MODE_CANDLE,        0); break;
-      case WIZMOTE_BUTTON_SIX            : presetWithFallback(6, FX_MODE_RANDOM_COLOR,  0); break;
-      case WIZMOTE_BUTTON_SEVEN          : presetWithFallback(7, FX_MODE_FADE,          0); break;
+      case WIZMOTE_BUTTON_ONE            : presetWithFallback(1, Effects::builtin(FX_MODE_STATIC),        0); break;
+      case WIZMOTE_BUTTON_TWO            : presetWithFallback(2, Effects::builtin(FX_MODE_BREATH),        0); break;
+      case WIZMOTE_BUTTON_THREE          : presetWithFallback(3, Effects::builtin(FX_MODE_FIRE_FLICKER),  0); break;
+      case WIZMOTE_BUTTON_FOUR           : presetWithFallback(4, Effects::builtin(FX_MODE_RAINBOW),       0); break;
+      case WIZMOTE_BUTTON_FIVE           : presetWithFallback(5, Effects::builtin(FX_MODE_CANDLE),        0); break;
+      case WIZMOTE_BUTTON_SIX            : presetWithFallback(6, Effects::builtin(FX_MODE_RANDOM_COLOR),  0); break;
+      case WIZMOTE_BUTTON_SEVEN          : presetWithFallback(7, Effects::builtin(FX_MODE_FADE),          0); break;
       case WIZMOTE_BUTTON_NIGHT          : activateNightMode();                             break;
       case WIZMOTE_BUTTON_BRIGHT_UP      : brightnessUp();                                  break;
       case WIZMOTE_BUTTON_BRIGHT_DOWN    : brightnessDown();                                break;

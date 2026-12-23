@@ -209,7 +209,7 @@ void WLED::loop()
         strip.purgeSegments();
         strip.setTransition(0); // disable transitions
         for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
-          strip.getSegments()[i].setMode(FX_MODE_STATIC); // set static mode to free effect memory
+          strip.getSegments()[i].setEffect(Effects::builtin(FX_MODE_STATIC)); // set static mode to free effect memory
         }
         errorFlag = ERR_NORAM; // alert UI  TODO: make this a distinct error: segment reset
         break;

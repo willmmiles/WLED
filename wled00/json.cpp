@@ -253,7 +253,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
         if (!colValid) continue;
 
         seg.setColor(i, RGBW32(rgbw[0],rgbw[1],rgbw[2],rgbw[3])); // use transition
-        if (Effects::getIdForEffect(seg.effect) == FX_MODE_STATIC) strip.trigger(); //instant refresh
+        if (seg.effect == Effects::builtin(FX_MODE_STATIC)) strip.trigger(); //instant refresh
       }
     } else {
       // non RGB & non White segment (usually On/Off bus)

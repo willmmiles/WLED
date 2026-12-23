@@ -71,9 +71,9 @@ static void decBrightness()
   }
 }
 
-static void presetFallback(uint8_t presetID, uint8_t effectID, uint8_t paletteID)
+static void presetFallback(uint8_t presetID, const Effect* effect, uint8_t paletteID)
 {
-  applyPresetWithFallback(presetID, CALL_MODE_BUTTON_PRESET, effectID, paletteID);
+  applyPresetWithFallbackEffect(presetID, CALL_MODE_BUTTON_PRESET, effect, paletteID);
 }
 
 static byte relativeChange(byte property, int8_t amount, byte lowerBoundary = 0, byte higherBoundary = 0xFF)
@@ -85,17 +85,17 @@ static byte relativeChange(byte property, int8_t amount, byte lowerBoundary = 0,
   return (byte)constrain(new_val, 0, 255);
 }
 
-static void changeEffect(uint8_t fx)
+static void changeEffect(const Effect* fx)
 {
   if (irApplyToAllSelected) {
     for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
       Segment& seg = strip.getSegment(i);
       if (!seg.isActive() || !seg.isSelected()) continue;
-      seg.setMode(fx);
+      seg.setEffect(fx);
     }
     setValuesFromFirstSelectedSeg();
   } else {
-    strip.getSegment(strip.getMainSegmentId()).setMode(fx);
+    strip.getSegment(strip.getMainSegmentId()).setEffect(fx);
     setValuesFromMainSeg();
   }
   stateChanged = true;
@@ -119,7 +119,7 @@ static void changePalette(uint8_t pal)
 
 static void changeEffectSpeed(int8_t amount)
 {
-  if (effectCurrent != 0) {
+  if (currentEffect != Effects::builtin(FX_MODE_STATIC)) {
     int16_t new_val = (int16_t) effectSpeed + amount;
     effectSpeed = (byte)constrain(new_val,0,255);
     if (irApplyToAllSelected) {
@@ -159,7 +159,7 @@ static void changeEffectSpeed(int8_t amount)
 
 static void changeEffectIntensity(int8_t amount)
 {
-  if (effectCurrent != 0) {
+  if (currentEffect != Effects::builtin(FX_MODE_STATIC)) {
     int16_t new_val = (int16_t) effectIntensity + amount;
     effectIntensity = (byte)constrain(new_val,0,255);
     if (irApplyToAllSelected) {
@@ -273,11 +273,11 @@ static void decodeIR24(uint32_t code)
     case IR24_PURPLE    : changeColor(COLOR_PURPLE);                               break;
     case IR24_MAGENTA   : changeColor(COLOR_MAGENTA);                              break;
     case IR24_PINK      : changeColor(COLOR_PINK);                                 break;
-    case IR24_WHITE     : changeColor(COLOR_WHITE); changeEffect(FX_MODE_STATIC);  break;
-    case IR24_FLASH     : presetFallback(1, FX_MODE_COLORTWINKLE, effectPalette);  break;
-    case IR24_STROBE    : presetFallback(2, FX_MODE_RAINBOW_CYCLE, effectPalette); break;
-    case IR24_FADE      : presetFallback(3, FX_MODE_BREATH, effectPalette);        break;
-    case IR24_SMOOTH    : presetFallback(4, FX_MODE_RAINBOW, effectPalette);       break;
+    case IR24_WHITE     : changeColor(COLOR_WHITE); changeEffect(Effects::builtin(FX_MODE_STATIC));  break;
+    case IR24_FLASH     : presetFallback(1, Effects::builtin(FX_MODE_COLORTWINKLE), effectPalette);  break;
+    case IR24_STROBE    : presetFallback(2, Effects::builtin(FX_MODE_RAINBOW_CYCLE), effectPalette); break;
+    case IR24_FADE      : presetFallback(3, Effects::builtin(FX_MODE_BREATH), effectPalette);        break;
+    case IR24_SMOOTH    : presetFallback(4, Effects::builtin(FX_MODE_RAINBOW), effectPalette);       break;
     default: return;
   }
   lastValidCode = code;
@@ -305,11 +305,11 @@ static void decodeIR24OLD(uint32_t code)
     case IR24_OLD_PURPLE    : changeColor(COLOR_PURPLE);                              break;
     case IR24_OLD_MAGENTA   : changeColor(COLOR_MAGENTA);                             break;
     case IR24_OLD_PINK      : changeColor(COLOR_PINK);                                break;
-    case IR24_OLD_WHITE     : changeColor(COLOR_WHITE); changeEffect(FX_MODE_STATIC); break;
-    case IR24_OLD_FLASH     : presetFallback(1, FX_MODE_COLORTWINKLE, 0);             break;
-    case IR24_OLD_STROBE    : presetFallback(2, FX_MODE_RAINBOW_CYCLE, 0);            break;
-    case IR24_OLD_FADE      : presetFallback(3, FX_MODE_BREATH, 0);                   break;
-    case IR24_OLD_SMOOTH    : presetFallback(4, FX_MODE_RAINBOW, 0);                  break;
+    case IR24_OLD_WHITE     : changeColor(COLOR_WHITE); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR24_OLD_FLASH     : presetFallback(1, Effects::builtin(FX_MODE_COLORTWINKLE), 0);             break;
+    case IR24_OLD_STROBE    : presetFallback(2, Effects::builtin(FX_MODE_RAINBOW_CYCLE), 0);            break;
+    case IR24_OLD_FADE      : presetFallback(3, Effects::builtin(FX_MODE_BREATH), 0);                   break;
+    case IR24_OLD_SMOOTH    : presetFallback(4, Effects::builtin(FX_MODE_RAINBOW), 0);                  break;
     default: return;
   }
   lastValidCode = code;
@@ -337,11 +337,11 @@ static void decodeIR24CT(uint32_t code)
     case IR24_CT_PURPLE     : changeColor(COLOR_PURPLE);           break;
     case IR24_CT_MAGENTA    : changeColor(COLOR_MAGENTA);          break;
     case IR24_CT_PINK       : changeColor(COLOR_PINK);             break;
-    case IR24_CT_COLDWHITE  : changeColor(COLOR_COLDWHITE2,                                             255); changeEffect(FX_MODE_STATIC); break;
-    case IR24_CT_WARMWHITE  : changeColor(COLOR_WARMWHITE2,                                               0); changeEffect(FX_MODE_STATIC); break;
-    case IR24_CT_CTPLUS     : changeColor(COLOR_COLDWHITE, strip.getSegment(strip.getMainSegmentId()).cct+1); changeEffect(FX_MODE_STATIC); break;
-    case IR24_CT_CTMINUS    : changeColor(COLOR_WARMWHITE, strip.getSegment(strip.getMainSegmentId()).cct-1); changeEffect(FX_MODE_STATIC); break;
-    case IR24_CT_MEMORY     : changeColor(COLOR_NEUTRALWHITE,                                           127); changeEffect(FX_MODE_STATIC); break;
+    case IR24_CT_COLDWHITE  : changeColor(COLOR_COLDWHITE2,                                             255); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR24_CT_WARMWHITE  : changeColor(COLOR_WARMWHITE2,                                               0); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR24_CT_CTPLUS     : changeColor(COLOR_COLDWHITE, strip.getSegment(strip.getMainSegmentId()).cct+1); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR24_CT_CTMINUS    : changeColor(COLOR_WARMWHITE, strip.getSegment(strip.getMainSegmentId()).cct-1); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR24_CT_MEMORY     : changeColor(COLOR_NEUTRALWHITE,                                           127); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
     default: return;
   }
   lastValidCode = code;
@@ -374,11 +374,11 @@ static void decodeIR40(uint32_t code)
     case IR40_PURPLE       : changeColor(COLOR_PURPLE);                  break;
     case IR40_MAGENTA      : changeColor(COLOR_MAGENTA);                 break;
     case IR40_PINK         : changeColor(COLOR_PINK);                    break;
-    case IR40_WARMWHITE2   : changeColor(COLOR_WARMWHITE2,     0); changeEffect(FX_MODE_STATIC); break;
-    case IR40_WARMWHITE    : changeColor(COLOR_WARMWHITE,     63); changeEffect(FX_MODE_STATIC); break;
-    case IR40_WHITE        : changeColor(COLOR_NEUTRALWHITE, 127); changeEffect(FX_MODE_STATIC); break;
-    case IR40_COLDWHITE    : changeColor(COLOR_COLDWHITE,    191); changeEffect(FX_MODE_STATIC); break;
-    case IR40_COLDWHITE2   : changeColor(COLOR_COLDWHITE2,   255); changeEffect(FX_MODE_STATIC); break;
+    case IR40_WARMWHITE2   : changeColor(COLOR_WARMWHITE2,     0); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR40_WARMWHITE    : changeColor(COLOR_WARMWHITE,     63); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR40_WHITE        : changeColor(COLOR_NEUTRALWHITE, 127); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR40_COLDWHITE    : changeColor(COLOR_COLDWHITE,    191); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+    case IR40_COLDWHITE2   : changeColor(COLOR_COLDWHITE2,   255); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
     case IR40_WPLUS        : changeWhite(10);                            break;
     case IR40_WMINUS       : changeWhite(-10);                           break;
     case IR40_WOFF         : if (w) whiteLast = w; changeColor(RGBW32(r, g, b, 0));              break;
@@ -391,10 +391,10 @@ static void decodeIR40(uint32_t code)
     case IR40_SLOW         : changeEffectSpeed(-16);                     break;
     case IR40_JUMP7        : changeEffectIntensity( 16);                 break;
     case IR40_AUTO         : changeEffectIntensity(-16);                 break;
-    case IR40_JUMP3        : presetFallback(1, FX_MODE_STATIC,       0); break;
-    case IR40_FADE3        : presetFallback(2, FX_MODE_BREATH,       0); break;
-    case IR40_FADE7        : presetFallback(3, FX_MODE_FIRE_FLICKER, 0); break;
-    case IR40_FLASH        : presetFallback(4, FX_MODE_RAINBOW,      0); break;
+    case IR40_JUMP3        : presetFallback(1, Effects::builtin(FX_MODE_STATIC),       0); break;
+    case IR40_FADE3        : presetFallback(2, Effects::builtin(FX_MODE_BREATH),       0); break;
+    case IR40_FADE7        : presetFallback(3, Effects::builtin(FX_MODE_FIRE_FLICKER), 0); break;
+    case IR40_FLASH        : presetFallback(4, Effects::builtin(FX_MODE_RAINBOW),      0); break;
     default: return;
   }
   lastValidCode = code;
@@ -422,27 +422,27 @@ static void decodeIR44(uint32_t code)
     case IR44_PURPLE      : changeColor(COLOR_PURPLE);                   break;
     case IR44_MAGENTA     : changeColor(COLOR_MAGENTA);                  break;
     case IR44_PINK        : changeColor(COLOR_PINK);                     break;
-    case IR44_WHITE       : changeColor(COLOR_NEUTRALWHITE, 127); changeEffect(FX_MODE_STATIC);  break;
-    case IR44_WARMWHITE2  : changeColor(COLOR_WARMWHITE2,     0); changeEffect(FX_MODE_STATIC);  break;
-    case IR44_WARMWHITE   : changeColor(COLOR_WARMWHITE,     63); changeEffect(FX_MODE_STATIC);  break;
-    case IR44_COLDWHITE   : changeColor(COLOR_COLDWHITE,    191); changeEffect(FX_MODE_STATIC);  break;
-    case IR44_COLDWHITE2  : changeColor(COLOR_COLDWHITE2,   255); changeEffect(FX_MODE_STATIC);  break;
-    case IR44_REDPLUS     : changeEffect(relativeChange(effectCurrent,  1, 0, strip.getModeCount() -1));               break;
-    case IR44_REDMINUS    : changeEffect(relativeChange(effectCurrent, -1, 0, strip.getModeCount() -1));               break;
+    case IR44_WHITE       : changeColor(COLOR_NEUTRALWHITE, 127); changeEffect(Effects::builtin(FX_MODE_STATIC));  break;
+    case IR44_WARMWHITE2  : changeColor(COLOR_WARMWHITE2,     0); changeEffect(Effects::builtin(FX_MODE_STATIC));  break;
+    case IR44_WARMWHITE   : changeColor(COLOR_WARMWHITE,     63); changeEffect(Effects::builtin(FX_MODE_STATIC));  break;
+    case IR44_COLDWHITE   : changeColor(COLOR_COLDWHITE,    191); changeEffect(Effects::builtin(FX_MODE_STATIC));  break;
+    case IR44_COLDWHITE2  : changeColor(COLOR_COLDWHITE2,   255); changeEffect(Effects::builtin(FX_MODE_STATIC));  break;
+    case IR44_REDPLUS     : changeEffect(Effects::getNextEffect(currentEffect, false));               break;
+    case IR44_REDMINUS    : changeEffect(Effects::getPreviousEffect(currentEffect, false));               break;
     case IR44_GREENPLUS   : changePalette(relativeChange(effectPalette,  1, 0, getPaletteCount() -1)); break;
     case IR44_GREENMINUS  : changePalette(relativeChange(effectPalette, -1, 0, getPaletteCount() -1)); break;
     case IR44_BLUEPLUS    : changeEffectIntensity( 16);                  break;
     case IR44_BLUEMINUS   : changeEffectIntensity(-16);                  break;
     case IR44_QUICK       : changeEffectSpeed( 16);                      break;
     case IR44_SLOW        : changeEffectSpeed(-16);                      break;
-    case IR44_DIY1        : presetFallback(1, FX_MODE_STATIC,        0); break;
-    case IR44_DIY2        : presetFallback(2, FX_MODE_BREATH,        0); break;
-    case IR44_DIY3        : presetFallback(3, FX_MODE_FIRE_FLICKER,  0); break;
-    case IR44_DIY4        : presetFallback(4, FX_MODE_RAINBOW,       0); break;
-    case IR44_DIY5        : presetFallback(5, FX_MODE_METEOR,        0); break;
-    case IR44_DIY6        : presetFallback(6, FX_MODE_RAIN,          0); break;
-    case IR44_AUTO        : changeEffect(FX_MODE_STATIC);                break;
-    case IR44_FLASH       : changeEffect(FX_MODE_PALETTE);               break;
+    case IR44_DIY1        : presetFallback(1, Effects::builtin(FX_MODE_STATIC),        0); break;
+    case IR44_DIY2        : presetFallback(2, Effects::builtin(FX_MODE_BREATH),        0); break;
+    case IR44_DIY3        : presetFallback(3, Effects::builtin(FX_MODE_FIRE_FLICKER),  0); break;
+    case IR44_DIY4        : presetFallback(4, Effects::builtin(FX_MODE_RAINBOW),       0); break;
+    case IR44_DIY5        : presetFallback(5, Effects::builtin(FX_MODE_METEOR),        0); break;
+    case IR44_DIY6        : presetFallback(6, Effects::builtin(FX_MODE_RAIN),          0); break;
+    case IR44_AUTO        : changeEffect(Effects::builtin(FX_MODE_STATIC));                break;
+    case IR44_FLASH       : changeEffect(Effects::builtin(FX_MODE_PALETTE));               break;
     case IR44_JUMP3       : bri = 63;                                    break;
     case IR44_JUMP7       : bri = 127;                                   break;
     case IR44_FADE3       : bri = 191;                                   break;
@@ -471,11 +471,11 @@ static void decodeIR21(uint32_t code)
       case IR21_DEEPBLUE:  changeColor(COLOR_DEEPBLUE);                            break;
       case IR21_PURPLE:    changeColor(COLOR_PURPLE);                              break;
       case IR21_PINK:      changeColor(COLOR_PINK);                                break;
-      case IR21_WHITE:     changeColor(COLOR_WHITE); changeEffect(FX_MODE_STATIC); break;
-      case IR21_FLASH:     presetFallback(1, FX_MODE_COLORTWINKLE,  0);            break;
-      case IR21_STROBE:    presetFallback(2, FX_MODE_RAINBOW_CYCLE, 0);            break;
-      case IR21_FADE:      presetFallback(3, FX_MODE_BREATH,        0);            break;
-      case IR21_SMOOTH:    presetFallback(4, FX_MODE_RAINBOW,       0);            break;
+      case IR21_WHITE:     changeColor(COLOR_WHITE); changeEffect(Effects::builtin(FX_MODE_STATIC)); break;
+      case IR21_FLASH:     presetFallback(1, Effects::builtin(FX_MODE_COLORTWINKLE),  0);            break;
+      case IR21_STROBE:    presetFallback(2, Effects::builtin(FX_MODE_RAINBOW_CYCLE), 0);            break;
+      case IR21_FADE:      presetFallback(3, Effects::builtin(FX_MODE_BREATH),        0);            break;
+      case IR21_SMOOTH:    presetFallback(4, Effects::builtin(FX_MODE_RAINBOW),       0);            break;
       default: return;
     }
     lastValidCode = code;
@@ -487,7 +487,7 @@ static void decodeIR6(uint32_t code)
     case IR6_POWER:        toggleOnOff();                                                    break;
     case IR6_CHANNEL_UP:   incBrightness();                                                  break;
     case IR6_CHANNEL_DOWN: decBrightness();                                                  break;
-    case IR6_VOLUME_UP:    changeEffect(relativeChange(effectCurrent, 1, 0, strip.getModeCount() -1)); break;
+    case IR6_VOLUME_UP:    changeEffect(Effects::getNextEffect(currentEffect, false)); break;
     case IR6_VOLUME_DOWN:  changePalette(relativeChange(effectPalette, 1, 0, getPaletteCount() -1));
       switch(lastIR6ColourIdx) {
         case 0: changeColor(COLOR_RED);       break;
@@ -508,7 +508,7 @@ static void decodeIR6(uint32_t code)
       lastIR6ColourIdx++;
       if(lastIR6ColourIdx > 12) lastIR6ColourIdx = 0;
       break;
-    case IR6_MUTE: changeEffect(FX_MODE_STATIC); changePalette(0); changeColor(COLOR_WHITE); bri=255; break;
+    case IR6_MUTE: changeEffect(Effects::builtin(FX_MODE_STATIC)); changePalette(0); changeColor(COLOR_WHITE); bri=255; break;
     default: return;
   }
   lastValidCode = code;
@@ -518,14 +518,14 @@ static void decodeIR9(uint32_t code)
 {
   switch (code) {
     case IR9_POWER      : toggleOnOff();                                                    break;
-    case IR9_A          : presetFallback(1, FX_MODE_COLORTWINKLE, effectPalette);           break;
-    case IR9_B          : presetFallback(2, FX_MODE_RAINBOW_CYCLE, effectPalette);          break;
-    case IR9_C          : presetFallback(3, FX_MODE_BREATH, effectPalette);                 break;
+    case IR9_A          : presetFallback(1, Effects::builtin(FX_MODE_COLORTWINKLE), effectPalette);           break;
+    case IR9_B          : presetFallback(2, Effects::builtin(FX_MODE_RAINBOW_CYCLE), effectPalette);          break;
+    case IR9_C          : presetFallback(3, Effects::builtin(FX_MODE_BREATH), effectPalette);                 break;
     case IR9_UP         : incBrightness();                                                  break;
     case IR9_DOWN       : decBrightness();                                                  break;
     case IR9_LEFT       : changeEffectSpeed(-16);                                           break;
     case IR9_RIGHT      : changeEffectSpeed(16);                                            break;
-    case IR9_SELECT     : changeEffect(relativeChange(effectCurrent, 1, 0, strip.getModeCount() -1)); break;
+    case IR9_SELECT     : changeEffect(Effects::getNextEffect(currentEffect, false)); break;
     default: return;
   }
   lastValidCode = code;
@@ -597,7 +597,7 @@ static void decodeIRJson(uint32_t code)
         decBrightness();
       } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
-        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
+        const Effect* p2 = Effects::getEffectByLegacyId(fdo["FX"] | hw_random8(strip.getModeCount() -1));
         uint8_t p3 = fdo["FP"] | 0;
         presetFallback(p1, p2, p3);
       }

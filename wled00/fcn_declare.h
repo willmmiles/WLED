@@ -3,6 +3,8 @@
 #define WLED_FCN_DECLARE_H
 #include <dynarray.h>
 
+struct Effect; // FX.h
+
 // dummy macro for 8266
 #ifndef ARDUINO_ARCH_ESP32
 #ifndef ESP_IDF_VERSION_VAL
@@ -227,6 +229,7 @@ void toggleOnOff();
 void applyBri();
 void applyFinalBri();
 void applyValuesToSelectedSegs();
+void setCurrentEffect(const Effect* effect);
 void colorUpdated(byte callMode);
 void stateUpdated(byte callMode);
 void updateInterfaces(uint8_t callMode);
@@ -306,7 +309,8 @@ void initPresetsFile();
 void handlePresets();
 bool applyPreset(byte index, byte callMode = CALL_MODE_DIRECT_CHANGE);
 bool applyPresetFromPlaylist(byte index);
-void applyPresetWithFallback(uint8_t presetID, uint8_t callMode, uint8_t effectID = 0, uint8_t paletteID = 0);
+void applyPresetWithFallback(uint8_t presetID, uint8_t callMode, uint8_t effectID = 0, uint8_t paletteID = 0); // fallback effect by legacy id
+void applyPresetWithFallbackEffect(uint8_t presetID, uint8_t callMode, const Effect* effect, uint8_t paletteID = 0);
 inline bool applyTemporaryPreset() {return applyPreset(255);};
 void savePreset(byte index, const char* pname = nullptr, JsonObject saveobj = JsonObject());
 inline void saveTemporaryPreset() {savePreset(255);};
@@ -513,7 +517,8 @@ size_t utf8_strlen(const char *s);
 bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN);
 void releaseJSONBufferLock();
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen);
-uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);
+uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr); // effect by legacy id
+uint8_t extractEffectSlider(const Effect* effect, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);
 void checkSettingsPIN(const char *pin);
 uint16_t crc16(const unsigned char* data_p, size_t length);
 

@@ -21,7 +21,7 @@ static inline const Effect* _builtinEffect(size_t index) {
 
 // Returns nullptr if no effect has the given id
 static const Effect* _findEffect(uint8_t id) {
-  if (id == 255) return nullptr;
+  if (id == Effects::NO_ID) return nullptr;
   if (id < MODE_COUNT) {
     const Effect* e = _builtinEffect(id);
     if (e) return e;
@@ -59,30 +59,30 @@ bool Effects::addEffect(const Effect* new_effect) {
     return false;
   }
   _runtimeEffectsList().push_back(new_effect);
-  if (id != 255 && id > _highestId) {
+  if (id != NO_ID && id > _highestId) {
     _highestId = id;
   }
   return true;
 }
 
 uint8_t Effects::addEffect(const char *mode_name, effect_function mode_fn, uint8_t id) {
-  if (id == 255) { // find next available id
-    for (unsigned i = 1; i < 255; ++i) {
+  if (id == NO_ID) { // find next available id
+    for (unsigned i = 1; i < NO_ID; ++i) {
       if (!_findEffect(i)) { id = i; break; }
     }
-    if (id == 255) {
+    if (id == NO_ID) {
       DEBUG_PRINT("WARNING: effect list full, could not add effect: ");
       DEBUG_PRINTLN(mode_name);
-      return 255;
+      return NO_ID;
     }
   } else if (_findEffect(id)) {
-    return 255; // do not overwrite an already added effect
+    return NO_ID; // do not overwrite an already added effect
   }
 
   const Effect* new_effect = new(std::nothrow) Effect { mode_name, mode_fn, id };
   if (!new_effect || !addEffect(new_effect)) {
     delete new_effect;
-    return 255;
+    return NO_ID;
   }
   return id;
 }
@@ -95,6 +95,45 @@ const Effect* Effects::getEffectByName(const char* name, size_t len) {
 const Effect* Effects::getEffectById(uint8_t id) {
   const Effect* e = _findEffect(id);
   return e ? e : &builtinEffects[0]; // set solid mode, always the first element of the list
+}
+
+const Effect* Effects::getEffectByLegacyId(uint8_t id) {
+  unsigned candidate = id;
+  while (candidate <= _highestId && !_findEffect(candidate)) ++candidate; // skip unused ids
+  return getEffectById(candidate); // Solid if past the highest id
+}
+
+const Effect* Effects::getNextEffect(const Effect* effect, bool wrap) {
+  auto range = all();
+  for (auto it = range.begin(); it != range.end(); ++it) {
+    if (*it != effect) continue;
+    ++it;
+    if (it != range.end()) return *it;
+    return wrap ? *range.begin() : effect;
+  }
+  return *range.begin(); // unknown effect: start from the beginning
+}
+
+const Effect* Effects::getPreviousEffect(const Effect* effect, bool wrap) {
+  const Effect* previous = nullptr;
+  const Effect* last = nullptr;
+  for (const Effect* e : all()) {
+    if (e == effect) {
+      if (previous) return previous;
+      if (!wrap) return effect;
+    }
+    previous = e;
+    last = e;
+  }
+  return last; // first effect wrapped around, or unknown effect
+}
+
+const Effect* Effects::getRandomEffect() {
+  size_t skip = hw_random16(getCount());
+  for (const Effect* e : all()) {
+    if (skip-- == 0) return e;
+  }
+  return &builtinEffects[0];
 }
 
 uint8_t Effects::getHighestId() { return _highestId; };

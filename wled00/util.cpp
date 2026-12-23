@@ -447,13 +447,19 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
 }
 
 
-// extracts effect slider data (1st group after @)
+// extracts effect slider data (1st group after @), for an effect given by legacy id
 uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var)
+{
+  return extractEffectSlider(mode < strip.getModeCount() ? Effects::getEffectById(mode) : nullptr, slider, dest, maxLen, var);
+}
+
+// extracts effect slider data (1st group after @)
+uint8_t extractEffectSlider(const Effect* effect, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var)
 {
   dest[0] = '\0'; // start by clearing buffer
 
-  if (mode < strip.getModeCount()) {
-    String lineBuffer = FPSTR(Effects::getModeData(mode));
+  if (effect) {
+    String lineBuffer = FPSTR(effect->data);
     if (lineBuffer.length() > 0) {
       int start = lineBuffer.indexOf('@');   // String::indexOf() returns an int, not an unsigned; -1 means "not found"
       int stop  = lineBuffer.indexOf(';', start);

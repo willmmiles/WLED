@@ -61,7 +61,7 @@ class AutoSaveUsermod : public Usermod {
     uint8_t knownBrightness = 0;
     uint8_t knownEffectSpeed = 0;
     uint8_t knownEffectIntensity = 0;
-    uint8_t knownMode = 0;
+    const Effect* knownMode = nullptr;
     uint8_t knownPalette = 0;
 
     #ifdef USERMOD_FOUR_LINE_DISPLAY
@@ -115,7 +115,7 @@ class AutoSaveUsermod : public Usermod {
       knownBrightness = bri;
       knownEffectSpeed = effectSpeed;
       knownEffectIntensity = effectIntensity;
-      knownMode = strip.getMainSegment().mode;
+      knownMode = strip.getMainSegment().effect;
       knownPalette = strip.getMainSegment().palette;
     }
 
@@ -131,7 +131,7 @@ class AutoSaveUsermod : public Usermod {
       unsigned long now = millis();
       if (!autoSaveAfterSec || !enabled || (autoSaveIgnorePresets && currentPreset>0) || (strip.isUpdating() && now - lastRun < 240)) return;  // setting 0 as autosave seconds disables autosave
       lastRun = now;
-      uint8_t currentMode = strip.getMainSegment().mode;
+      const Effect* currentMode = strip.getMainSegment().effect;
       uint8_t currentPalette = strip.getMainSegment().palette;
 
       unsigned long wouldAutoSaveAfter = now + autoSaveAfterSec*1000;

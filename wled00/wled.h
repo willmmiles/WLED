@@ -665,7 +665,8 @@ WLED_GLOBAL bool notifyAlexa  _INIT(false);                       // send notifi
 WLED_GLOBAL bool notifyHue    _INIT(false);                       // send notification if Hue light changes
 
 // effects
-WLED_GLOBAL byte effectCurrent _INIT(0);
+WLED_GLOBAL const Effect* currentEffect _INIT(Effects::builtinEffects); // effect applied to selected segments by colorUpdated(); set it with setCurrentEffect()
+WLED_GLOBAL byte effectCurrent _INIT(0);   // legacy id of currentEffect, for usermods; writing it selects by id in colorUpdated()
 WLED_GLOBAL byte effectSpeed _INIT(128);
 WLED_GLOBAL byte effectIntensity _INIT(128);
 WLED_GLOBAL byte effectPalette _INIT(0);

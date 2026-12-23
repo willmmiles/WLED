@@ -134,12 +134,18 @@ bool applyPreset(byte index, byte callMode)
 }
 
 // apply preset or fallback to a effect and palette if it doesn't exist
-void applyPresetWithFallback(uint8_t index, uint8_t callMode, uint8_t effectID, uint8_t paletteID)
+void applyPresetWithFallbackEffect(uint8_t index, uint8_t callMode, const Effect* effect, uint8_t paletteID)
 {
   applyPreset(index, callMode);
   //these two will be overwritten if preset exists in handlePresets()
-  effectCurrent = effectID;
+  setCurrentEffect(effect);
   effectPalette = paletteID;
+}
+
+// as applyPresetWithFallbackEffect(), with the fallback effect given by legacy id
+void applyPresetWithFallback(uint8_t index, uint8_t callMode, uint8_t effectID, uint8_t paletteID)
+{
+  applyPresetWithFallbackEffect(index, callMode, Effects::getEffectByLegacyId(effectID), paletteID);
 }
 
 void handlePresets()

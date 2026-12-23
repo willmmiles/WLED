@@ -15,22 +15,30 @@ void setValuesFromSegment(uint8_t s) {
   colSec[1] = G(seg.colors[1]);
   colSec[2] = B(seg.colors[1]);
   colSec[3] = W(seg.colors[1]);
-  effectCurrent   = Effects::getIdForEffect(seg.effect);
+  setCurrentEffect(seg.effect);
   effectSpeed     = seg.speed;
   effectIntensity = seg.intensity;
   effectPalette   = seg.palette;
 }
 
 
-// applies global legacy values (colPri, colSec, effectCurrent...) to each selected segment
+// sets the effect applied by colorUpdated(), keeping the legacy id in effectCurrent in step
+void setCurrentEffect(const Effect* effect) {
+  currentEffect = effect ? effect : Effects::builtin(FX_MODE_STATIC);
+  effectCurrent = Effects::getIdForEffect(currentEffect);
+}
+
+// applies global legacy values (colPri, colSec, currentEffect...) to each selected segment
 void applyValuesToSelectedSegs() {
+  // effectCurrent differs from currentEffect's id only if it was written directly (eg. by a usermod): select by that id
+  if (effectCurrent != Effects::getIdForEffect(currentEffect)) setCurrentEffect(Effects::getEffectByLegacyId(effectCurrent));
   for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
     Segment& seg = strip.getSegment(i);
     if (!(seg.isActive() && seg.isSelected())) continue;
     if (effectSpeed     != seg.speed)     {seg.speed     = effectSpeed;     stateChanged = true;}
     if (effectIntensity != seg.intensity) {seg.intensity = effectIntensity; stateChanged = true;}
     if (effectPalette   != seg.palette)   {seg.setPalette(effectPalette);}
-    if (effectCurrent   != Effects::getIdForEffect(seg.effect))      {seg.setMode(effectCurrent);}
+    if (currentEffect   != seg.effect)    {seg.setEffect(currentEffect);}
     uint32_t col0 = RGBW32(colPri[0], colPri[1], colPri[2], colPri[3]);
     uint32_t col1 = RGBW32(colSec[0], colSec[1], colSec[2], colSec[3]);
     if (col0 != seg.colors[0])            {seg.setColor(0, col0);}
@@ -255,6 +263,8 @@ void colorUpdated(byte callMode) {
 }
 
 
+static const Effect* nightlightSavedEffect = nullptr; // effect to restore after a sunrise/sunset nightlight
+
 void handleNightlight() {
   unsigned long now = millis();
   if (now < 100 && lastNlUpdate > 0) lastNlUpdate = 0; // take care of millis() rollover
@@ -273,12 +283,12 @@ void handleNightlight() {
       if (nightlightMode == NL_MODE_SUN)
       {
         //save current
-        colNlT[0] = effectCurrent;
+        nightlightSavedEffect = currentEffect;
         colNlT[1] = effectSpeed;
         colNlT[2] = effectPalette;
 
-        strip.getFirstSelectedSeg().setMode(FX_MODE_STATIC); // make sure seg runtime is reset if it was in sunrise mode
-        effectCurrent = FX_MODE_SUNRISE;            // colorUpdated() will take care of assigning that to all selected segments
+        strip.getFirstSelectedSeg().setEffect(Effects::builtin(FX_MODE_STATIC)); // make sure seg runtime is reset if it was in sunrise mode
+        setCurrentEffect(Effects::builtin(FX_MODE_SUNRISE)); // colorUpdated() will take care of assigning that to all selected segments
         effectSpeed = nightlightDelayMins;
         effectPalette = 0;
         if (effectSpeed > 60) effectSpeed = 60; //currently limited to 60 minutes
@@ -313,7 +323,7 @@ void handleNightlight() {
       if (nightlightMode == NL_MODE_SUN)
       {
         if (!briNlT) { //turn off if sunset
-          effectCurrent = colNlT[0];
+          setCurrentEffect(nightlightSavedEffect);
           effectSpeed = colNlT[1];
           effectPalette = colNlT[2];
           toggleOnOff();
@@ -328,7 +338,7 @@ void handleNightlight() {
   } else if (nightlightActiveOld) //early de-init
   {
     if (nightlightMode == NL_MODE_SUN) { //restore previous effect
-      effectCurrent = colNlT[0];
+      setCurrentEffect(nightlightSavedEffect);
       effectSpeed = colNlT[1];
       effectPalette = colNlT[2];
       colorUpdated(CALL_MODE_NO_NOTIFY);

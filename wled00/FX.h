@@ -437,7 +437,10 @@ class FontManager;
 
 // Forward declarations
 struct Effect;
-namespace Effects { uint8_t getIdForEffect(const Effect*); };
+namespace Effects {
+  constexpr uint8_t NO_ID = 255;  // legacy id of an effect that has none; also returned when adding an effect fails
+  uint8_t getIdForEffect(const Effect*);
+};
 
 // Effect information structure
 typedef void (*effect_function)(); // pointer to mode function
@@ -456,8 +459,8 @@ struct Effect {
   uint8_t id;   // mode (effect) id for legacy table (this may later be moved elsewhere)
 
   public:
-  constexpr Effect() : data(nullptr), fcn(nullptr), id(255) {};  // empty slot
-  constexpr Effect(const char* data_, effect_function fcn_, uint8_t id_ = 255) : data(data_), fcn(fcn_), id(id_) {};
+  constexpr Effect() : data(nullptr), fcn(nullptr), id(Effects::NO_ID) {};  // empty slot
+  constexpr Effect(const char* data_, effect_function fcn_, uint8_t id_ = Effects::NO_ID) : data(data_), fcn(fcn_), id(id_) {};
 };
 
 // Global effect list
@@ -467,13 +470,19 @@ namespace Effects {
   extern const Effect* const builtinEffects;  // internal: table of MODE_COUNT built-in effects in flash; defined in FX.cpp
 
   bool addEffect(const Effect* effect);     // add a statically allocated effect to the global list; fails if its id or name is already in use
-  uint8_t addEffect(const char *mode_name, effect_function mode_fn, uint8_t id);  // Add a non-static effect to the list; returns id, or 255 on failure
+  uint8_t addEffect(const char *mode_name, effect_function mode_fn, uint8_t id);  // Add a non-static effect to the list; returns id, or NO_ID on failure
 
   const Effect* getEffectByName(const char* name, size_t name_len);   // Returns an effect pointer by name; if not found, returns first effect
   inline const Effect* getEffectByName(const char* name) { return getEffectByName(name, strlen(name)); }
 
   const Effect* getEffectById(uint8_t id);    // Returns an effect pointer by id number; if not found, returns first effect
-  inline uint8_t getIdForEffect(const Effect* effect) { return effect->id; }   // Returns the ID number assigned to an effect, or 255 if none available
+  const Effect* getEffectByLegacyId(uint8_t id);  // Returns the effect with this id; for an unused id the next registered effect, or Solid if there is none
+  // Returns the built-in effect in an FX_MODE_ slot, or nullptr if that effect is not compiled in
+  inline const Effect* builtin(uint8_t fxMode) { return (fxMode < MODE_COUNT && builtinEffects[fxMode].data) ? &builtinEffects[fxMode] : nullptr; }
+  const Effect* getNextEffect(const Effect* effect, bool wrap);      // next effect in registry order; at the end, the first (wrap) or the same effect
+  const Effect* getPreviousEffect(const Effect* effect, bool wrap);  // previous effect in registry order; at the start, the last (wrap) or the same effect
+  const Effect* getRandomEffect();                                   // a random registered effect
+  inline uint8_t getIdForEffect(const Effect* effect) { return effect->id; }   // Returns the ID number assigned to an effect, or NO_ID if none available
   uint8_t getHighestId(); // Returns the highest assigned ID value; often used by older code to iterate through fx by id
 
   inline const char *getModeData(unsigned id = 0) { return getEffectById(id)->data; }
@@ -657,7 +666,7 @@ class Segment {
     , spacing(0)
     , opacity(255)
     , cct(127)
-    , effect(Effects::getEffectById(0))
+    , effect(Effects::builtinEffects) // Solid
     , mode(0)
     , palette(0)
     , speed(DEFAULT_SPEED)

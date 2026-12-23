@@ -738,12 +738,12 @@ static int16_t extractEffectDefault(const char* data, const char *segVar)
 
 // select an effect by legacy id; unused ids select the next registered effect, or Solid if there is none
 Segment &Segment::setMode(uint8_t fx, bool loadDefaults) {
-  unsigned id = fx;
-  while (id <= Effects::getHighestId() && Effects::getIdForEffect(Effects::getEffectById(id)) != id) id++;
-  return setEffect(Effects::getEffectById(id), loadDefaults);
+  return setEffect(Effects::getEffectByLegacyId(fx), loadDefaults);
 }
 
+// select an effect; nullptr selects Solid
 Segment &Segment::setEffect(const Effect* new_effect, bool loadDefaults) {
+  if (!new_effect) new_effect = Effects::builtin(FX_MODE_STATIC);
   if (effect != new_effect) {
     startTransition(strip.getTransition(), TRANSITION_KIND_EFFECT); // set effect transitions (always needs a segment copy for blending)
     effect = new_effect;
@@ -811,7 +811,7 @@ Segment &Segment::setName(const char *newName) {
       char *newBuf = static_cast<char*>(allocate_buffer(newLen+1, BFRALLOC_PREFER_PSRAM));
       if (newBuf) {
         strlcpy(newBuf, newName, newLen+1);
-        if (Effects::getIdForEffect(effect) == FX_MODE_2DSCROLLTEXT) startTransition(strip.getTransition(), TRANSITION_KIND_EFFECT); // if the name changes in scrolling text mode, we need to copy the segment for blending
+        if (effect == Effects::builtin(FX_MODE_2DSCROLLTEXT)) startTransition(strip.getTransition(), TRANSITION_KIND_EFFECT); // if the name changes in scrolling text mode, we need to copy the segment for blending
         char *oldName = name;
         name = newBuf;
         if (oldName) p_free(oldName);
