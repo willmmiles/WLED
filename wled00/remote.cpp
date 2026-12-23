@@ -164,7 +164,8 @@ static bool remoteJson(int button)
         parsed = true;
       } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
-        const Effect* p2 = Effects::getEffectByLegacyId(fdo["FX"] | hw_random8(strip.getModeCount() -1));
+        const Effect* p2 = getEffectFromJson(fdo["FX"]); // effect name or legacy id
+        if (!p2) p2 = Effects::getRandomEffect();
         uint8_t p3 = fdo["FP"] | 0;
         presetWithFallback(p1, p2, p3);
         parsed = true;

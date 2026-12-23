@@ -373,6 +373,14 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   return true;
 }
 
+// effect given in JSON by name (string) or legacy id (number); nullptr if the value is neither
+const Effect* getEffectFromJson(JsonVariantConst value)
+{
+  if (value.is<const char*>()) return Effects::getEffectByName(value.as<const char*>()); // unknown names select Solid
+  if (value.is<unsigned>()) return Effects::getEffectByLegacyId(value.as<unsigned>() > 255 ? 255 : value.as<unsigned>());
+  return nullptr;
+}
+
 // deserializes WLED state
 // presetId is non-0 if called from handlePreset()
 bool deserializeState(JsonObject root, byte callMode, byte presetId)
