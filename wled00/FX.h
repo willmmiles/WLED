@@ -482,6 +482,10 @@ namespace Effects {
   const Effect* getNextEffect(const Effect* effect, bool wrap);      // next effect in registry order; at the end, the first (wrap) or the same effect
   const Effect* getPreviousEffect(const Effect* effect, bool wrap);  // previous effect in registry order; at the start, the last (wrap) or the same effect
   const Effect* getRandomEffect();                                   // a random registered effect
+  const Effect* findEffectByName(const char* name);                  // Returns an effect pointer by name, or nullptr if not found
+  enum class Pick : uint8_t { Random, Next, Previous };
+  // Picks an effect from the registry-order range first..last (nullptr: start/end of the registry); Next/Previous wrap within the range
+  const Effect* pickEffect(const Effect* first, const Effect* last, const Effect* current, Pick pick);
   inline uint8_t getIdForEffect(const Effect* effect) { return effect->id; }   // Returns the ID number assigned to an effect, or NO_ID if none available
   uint8_t getHighestId(); // Returns the highest assigned ID value; often used by older code to iterate through fx by id
 

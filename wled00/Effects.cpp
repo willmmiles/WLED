@@ -136,6 +136,43 @@ const Effect* Effects::getRandomEffect() {
   return &builtinEffects[0];
 }
 
+const Effect* Effects::findEffectByName(const char* name) {
+  return _findEffectByName(name, strlen(name));
+}
+
+// Position of an effect in registry order, or SIZE_MAX if it is not registered
+static size_t _registryIndex(const Effect* effect) {
+  size_t index = 0;
+  for (const Effect* e : Effects::all()) {
+    if (e == effect) return index;
+    ++index;
+  }
+  return SIZE_MAX;
+}
+
+// Effect at a position in registry order; Solid if past the end
+static const Effect* _registryAt(size_t index) {
+  for (const Effect* e : Effects::all()) {
+    if (index-- == 0) return e;
+  }
+  return &Effects::builtinEffects[0];
+}
+
+const Effect* Effects::pickEffect(const Effect* first, const Effect* last, const Effect* current, Pick pick) {
+  size_t lo = first ? _registryIndex(first) : 0;
+  size_t hi = last ? _registryIndex(last) : getCount() - 1;
+  if (lo == SIZE_MAX || hi == SIZE_MAX) return nullptr; // not registered
+  if (lo > hi) std::swap(lo, hi);
+  size_t pos = _registryIndex(current);
+  bool inRange = pos >= lo && pos <= hi; // SIZE_MAX (unregistered) is never in range
+  switch (pick) {
+    case Pick::Next:     pos = (inRange && pos < hi) ? pos + 1 : lo; break; // outside the range: start at its beginning
+    case Pick::Previous: pos = (inRange && pos > lo) ? pos - 1 : hi; break; // outside the range: start at its end
+    default:             pos = lo + hw_random16(hi - lo + 1); break;
+  }
+  return _registryAt(pos);
+}
+
 uint8_t Effects::getHighestId() { return _highestId; };
 
 size_t Effects::getCount() {

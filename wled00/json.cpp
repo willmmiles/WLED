@@ -67,6 +67,51 @@ namespace {
   }
 }
 
+// parses an "ef" pick token: "~" next, "~-" previous, "r" random; false if the string is not one
+static bool parseEffectPick(const char* str, Effects::Pick& pick)
+{
+  if (!strcmp(str, "r"))  pick = Effects::Pick::Random;
+  else if (!strcmp(str, "~"))  pick = Effects::Pick::Next;
+  else if (!strcmp(str, "~-")) pick = Effects::Pick::Previous;
+  else return false;
+  return true;
+}
+
+// resolves a segment's "ef" value, the name-based counterpart of "fx":
+//  "name"                                  select by name (unknown names select Solid)
+//  "~", "~-", "r"                          next, previous (both wrap) or random effect, in registry order
+//  ["name", ...]                           random effect from a set of names (unknown names are skipped)
+//  {"from":"name","to":"name","pick":"r"}  pick ("r" default, "~", "~-") within a registry-order range; a missing end is the end of the registry
+// returns nullptr if the value selects nothing (absent, or no valid choice)
+static const Effect* getEffectFromEf(JsonVariant ef, const Effect* current)
+{
+  Effects::Pick pick;
+  if (ef.is<const char*>()) {
+    const char* name = ef.as<const char*>();
+    if (parseEffectPick(name, pick)) return Effects::pickEffect(nullptr, nullptr, current, pick);
+    return Effects::getEffectByName(name);
+  }
+  if (ef.is<JsonArray>()) {
+    const Effect* chosen = nullptr;
+    unsigned known = 0;
+    for (JsonVariant name : ef.as<JsonArray>()) { // single pass reservoir sampling: each known name is kept with probability 1/known
+      const Effect* candidate = name.is<const char*>() ? Effects::findEffectByName(name.as<const char*>()) : nullptr;
+      if (candidate && hw_random16(++known) == 0) chosen = candidate;
+    }
+    return chosen;
+  }
+  if (ef.is<JsonObject>()) {
+    const char* from = ef["from"];
+    const char* to = ef["to"];
+    const Effect* first = from ? Effects::findEffectByName(from) : nullptr;
+    const Effect* last = to ? Effects::findEffectByName(to) : nullptr;
+    if ((from && !first) || (to && !last)) return nullptr; // unknown range end
+    if (!parseEffectPick(ef["pick"] | "r", pick)) return nullptr;
+    return Effects::pickEffect(first, last, current, pick);
+  }
+  return nullptr;
+}
+
 static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
 {
   byte id = elem["id"] | it;
@@ -286,10 +331,9 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   #endif
 
   {
-    JsonVariant ef = elem["ef"];
+    const Effect* new_effect = getEffectFromEf(elem["ef"], seg.effect);
     byte fx = Effects::getIdForEffect(seg.effect);
-    if (ef.is<const char*>()) {
-      const Effect* new_effect = Effects::getEffectByName(ef.as<const char*>());
+    if (new_effect) {
       if (!presetId && currentPlaylist>=0) unloadPlaylist();
       if (new_effect != seg.effect) seg.setEffect(new_effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
     } else if (getVal(elem["fx"], fx, 0, strip.getModeCount())) {
