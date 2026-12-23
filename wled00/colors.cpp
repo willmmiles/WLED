@@ -264,11 +264,45 @@ CRGBPalette16 generateRandomPalette()  // generate fully random palette
                        CHSV(hw_random8(), hw_random8(160, 255), hw_random8(128, 255)));
 }
 
+namespace {
+// Palette files are parsed one array element at a time, following
+// https://arduinojson.org/v6/how-to/deserialize-a-very-large-document/, so no
+// document for the whole array is needed. That technique assumes self-delimiting
+// elements (objects, strings): to find the end of a bare number, true, false or
+// null, the parser must consume the following byte, which here is the ',' or ']'
+// we need to see. TrackingFile remembers the last byte read through it.
+// (Only for a number is this reported as InvalidInput: 6.18 flags trailing input
+// after non-enclosed values, which by its definition excludes true/false/null.)
+// It is passed to deserializeJson() as a plain File, so it shares the parser
+// instantiation that readObjectFromFile() already uses; read() is virtual (Stream).
+struct TrackingFile : public File {
+  int last = -1;
+  explicit TrackingFile(const File &f) : File(f) {}
+  int read() override { return last = File::read(); }
+};
+
+enum class ArrayRead { Error, More, End };
+
+// Read the next element of a JSON array into doc; the caller has consumed the opening '['.
+// Returns More if another element follows, End after the last one, Error on malformed or
+// truncated input (an empty array is also reported as Error).
+ArrayRead readArrayElement(TrackingFile &r, JsonDocument &doc) {
+  DeserializationError err = deserializeJson(doc, static_cast<File &>(r));
+  // a number is followed by InvalidInput (see above); for anything else it means a parse error
+  if (err && !(err == DeserializationError::InvalidInput && doc.is<float>())) return ArrayRead::Error;
+  const bool bare = !(doc.is<const char *>() || doc.is<JsonObject>() || doc.is<JsonArray>()); // number, bool or null
+  int c = bare ? r.last : r.read();
+  while (c == ' ' || c == '\t' || c == '\r' || c == '\n') c = r.read();
+  if (c == ',') return ArrayRead::More;
+  if (c == ']') return ArrayRead::End;
+  return ArrayRead::Error;
+}
+} // namespace
+
 void loadCustomPalettes() {
   byte tcp[72]; //support gradient palettes with up to 18 entries
   CRGBPalette16 targetPalette;
   customPalettes.clear(); // start fresh
-  StaticJsonDocument<1536> pDoc; // barely enough to fit 72 numbers -> TODO: current format uses 214 bytes max per palette, why is this buffer so large?
   unsigned emptyPaletteGap = 0; // count gaps in palette files to stop looking for more (each exists() call takes ~5ms)
   for (int index = 0; index < WLED_MAX_CUSTOM_PALETTES; index++) {
     char fileName[32];
@@ -279,36 +313,57 @@ void loadCustomPalettes() {
         customPalettes.push_back(CRGBPalette16(CRGB(128, 128, 128)));
       emptyPaletteGap = 0;  // reset gap counter if file exists
       DEBUGFX_PRINTF_P("Reading palette from %s\n", fileName);
-      if (readObjectFromFile(fileName, nullptr, &pDoc)) {
-        JsonArray pal = pDoc["palette"];
-        if (!pal.isNull() && pal.size()>3) { // not an empty palette (at least 2 entries)
-          memset(tcp, 255, sizeof(tcp));
-          if (pal[0].is<int>() && pal[1].is<const char *>()) {
-            // we have an array of index & hex strings
-            size_t palSize = MIN(pal.size(), 36);
-            palSize -= palSize % 2; // make sure size is multiple of 2
-            for (size_t i=0, j=0; i<palSize && pal[i].as<int>()<256; i+=2) {
-              uint8_t rgbw[] = {0,0,0,0};
-              if (colorFromHexString(rgbw, pal[i+1].as<const char *>())) { // will catch non-string entires
-                tcp[ j ] = (uint8_t) pal[ i ].as<int>(); // index
-                for (size_t c=0; c<3; c++) tcp[j+1+c] = rgbw[c]; // only use RGB component
-                DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
-                j += 4;
-              }
+      TrackingFile file(WLED_FS.open(fileName, "r"));
+      if (!file) continue;
+      // "palette" is either an array of index & hex strings [i,"rrggbb",...] (written by cpal.htm)
+      // or of index & RGB numbers [i,r,g,b,...]; the second element tells which
+      size_t n = 0;                     // elements read
+      bool hex = false, firstIsInt = false, done = false;
+      ArrayRead state = ArrayRead::Error; // stays Error if "palette" or its '[' is missing
+      uint8_t stop[4];                  // stop being assembled; copied to tcp when complete
+      size_t j = 0;                     // bytes of tcp filled
+      memset(tcp, 255, sizeof(tcp));
+      if (file.find("\"palette\"") && file.find("[")) {
+        StaticJsonDocument<16> el;      // one element: a number or a short hex string
+        // read to the end of the array even after the stops end, so that a malformed file is rejected
+        // and the "at least 2 entries" check sees the full element count
+        do {
+          state = readArrayElement(file, el);
+          if (state == ArrayRead::Error) break;
+          if (n >= (hex ? 36 : 72)) done = true;
+          if (n == 0) firstIsInt = el.is<int>();
+          if (n == 1) hex = firstIsInt && el.is<const char *>();
+          const unsigned k = n % (hex ? 2 : 4); // position within the stop
+          n++;
+          if (done) continue;
+          if (k == 0) {
+            if (el.as<int>() >= 256) { done = true; continue; }
+            stop[0] = (uint8_t) el.as<int>(); // index
+          } else if (hex) {
+            uint8_t rgbw[] = {0,0,0,0};
+            if (colorFromHexString(rgbw, el.as<const char *>())) { // will catch non-string entries
+              for (size_t c=0; c<3; c++) stop[1+c] = rgbw[c]; // only use RGB component
+              memcpy(tcp + j, stop, 4);
+              j += 4;
             }
           } else {
-            size_t palSize = MIN(pal.size(), 72);
-            palSize -= palSize % 4; // make sure size is multiple of 4
-            for (size_t i=0; i<palSize && pal[i].as<int>()<256; i+=4) {
-              tcp[ i ] = (uint8_t) pal[ i ].as<int>(); // index
-              for (size_t c=0; c<3; c++) tcp[i+1+c] = (uint8_t) pal[i+1+c].as<int>();
-              DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+            stop[k] = (uint8_t) el.as<int>();
+            if (k == 3) {
+              memcpy(tcp + j, stop, 4);
+              j += 4;
             }
           }
-          customPalettes.push_back(targetPalette.loadDynamicGradientPalette(tcp));
-        } else {
-          DEBUGFX_PRINTLN("Wrong palette format.");
-        }
+        } while (state == ArrayRead::More);
+      }
+      file.close();
+      if (state == ArrayRead::Error) {
+        DEBUGFX_PRINTLN("Invalid palette file.");
+      } else if (n > 3) { // not an empty palette (at least 2 entries)
+        for (size_t i = 0; i < j; i += 4)
+          DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+        customPalettes.push_back(targetPalette.loadDynamicGradientPalette(tcp));
+      } else {
+        DEBUGFX_PRINTLN("Wrong palette format.");
       }
     } else {
       emptyPaletteGap++;
