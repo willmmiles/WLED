@@ -119,7 +119,7 @@ public:
   friend bool operator==(EffectRef, EffectRef);  friend bool operator!=(EffectRef, EffectRef);
   friend bool operator==(EffectRef, int);        friend bool operator==(int, EffectRef);   // and !=
   friend bool operator==(EffectRef, unsigned);   friend bool operator==(unsigned, EffectRef);
-  // sketched, tentative: <, <=, >, >= (same operand sets) and int operator-(EffectRef, EffectRef)
+  // ordering, same operand sets: <, <=, >, >=; and friend int operator-(EffectRef, EffectRef)
 };
 ```
 
@@ -137,9 +137,9 @@ public:
 
 **Comparison.** `==`/`!=` against another `EffectRef`, and against `int` and `unsigned` in both operand orders, comparing indices. No overload takes a pointer: `ref == p` converts `p` to `EffectRef`. All operators are `const` hidden friends, which also avoids GCC's reversed-candidate warnings under C++20.
 
-*Sketched, tentative:* `<`, `<=`, `>`, `>=` with the same operand sets, comparing indices, and `int operator-(EffectRef a, EffectRef b)`, the signed number of steps from `b` to `a` without wrapping (so `b + (a - b) == a`, and `a < b` exactly when `a - b < 0`). Kept to reduce churn for out-of-tree code; the only in-tree users are the two `wled06_usermod.ino` files, which have no `library.json` and are never built. Hazards:
+**Ordering** (implemented in the first sketch; may be revisited): `<`, `<=`, `>`, `>=` with the same operand sets, comparing indices, and `int operator-(EffectRef a, EffectRef b)`, the signed number of steps from `b` to `a` without wrapping (so `b + (a - b) == a`, and `a < b` exactly when `a - b < 0`). The goal is that as much old code as possible drops in and compiles unchanged; we change course if that doesn't work out. The only in-tree users are the two `wled06_usermod.ino` files, which have no `library.json` and are never built. Hazards:
 
-- `for (EffectRef e = 0; e < n; ++e)` never ends when `n` is beyond the highest effect, because `++` wraps. Open question; otherwise such loops go to `Effects::all()`.
+- `for (EffectRef e = 0; e < n; ++e)` never ends when `n` is beyond the highest effect, because `++` wraps. Such loops go to `Effects::all()`; making them terminate is worth a try if it falls out cheaply.
 - Old range checks become partly dead: `if (effectCurrent >= MODE_COUNT) effectCurrent = 0;` after `+= 1` snaps forward steps into usermod effects back to 0, but `-= 1` from Solid wraps to the last effect (a usermod effect, if any), and the following `< 0` check never fires. So battery_keypad_controller-style code reaches usermod effects going backward only.
 
 **Not provided, deliberately.**
@@ -200,6 +200,7 @@ Every `"fx"`-style input (JSON `"fx"`, HTTP `FX=`, IR and remote custom commands
 class EffectChange {
 public:
   constexpr EffectChange();   // none: no change
+  static EffectChange fromString(std::string_view str);   // any string input: name, then expression, else Solid
   static std::optional<EffectChange> fromExpression(std::string_view str);   // see spec below
   bool isNone() const;
   EffectRef apply(EffectRef current) const;   // the effect this change selects for a segment showing `current`
@@ -211,6 +212,7 @@ public:
 - `apply()`: relative forms are relative to each segment's own effect, and random forms draw per segment, as today.
 - The set form needs storage for its names, or a reference into the JSON document with a lifetime that covers `apply()`; decide when implementing.
 - Parsing and applying are separate; `getVal()` no longer handles effects.
+- **`fromString()`** is the one function for string input, used by the JSON input converter and by HTTP `FX=` alike: `""` gives none; an exact name match gives absolute; otherwise `fromExpression()`; otherwise absolute Solid.
 - `fromExpression()` also defines the naming rule. It returns `std::optional` because "this string is not an expression" is distinct from "this expression changes nothing" (`~0`).
 
 #### `EffectChange::fromExpression()` spec
@@ -274,10 +276,10 @@ bool canConvertFromJson(JsonVariantConst src, const EffectChange&);        // re
 | JSON value | `EffectChange` |
 |---|---|
 | number ≥ 0 | absolute, by the index rule (full width; usermod indices valid for the current firmware) |
-| non-empty string | absolute by exact name if one matches; else `fromExpression()`; else absolute Solid |
+| string | `EffectChange::fromString()` (`""` gives none) |
 | array of names | set (random from the named effects; unknown names skipped) |
 | object `{"from":name,"to":name,"pick":"r"\|"~"\|"~-"}` | range (a missing end means the end of the list) |
-| missing, null, negative number, `""`, float, bool | none (no change, and no playlist unload, as today at [json.cpp:289-290](../../wled00/json.cpp#L289-L290)) |
+| missing, null, negative number, float, bool | none (no change, and no playlist unload, as today at [json.cpp:289-290](../../wled00/json.cpp#L289-L290)) |
 
 - `as<>`, `is<>` and `|` need the target type default-constructible, and `|` calls `is<>()`, so `canConvertFromJson` is required.
 - Filters work on keys and are unaffected. Only json.cpp:289 and json.cpp:624 read or write `"fx"` today.
@@ -294,7 +296,9 @@ bool canConvertFromJson(JsonVariantConst src, const EffectChange&);        // re
 
 - **UDP sync:** byte-wide. Send uses `coreIndex()`: effects that are not core effects are sent as 255. Receive uses `Effects::fromIndex()`: `nullptr` (255) means the receiver keeps its own effect. Syncing usermod effects needs the new protocol, a separate work in progress.
 - **DMX/E1.31:** byte-wide, through `Effects::fromIndex()`, so it reaches core effects only.
-- **HTTP `FX=`:** `updateVal()` passes a pointer into the whole query string ([util.cpp:155-161](../../wled00/util.cpp#L155-L161)); today `atoi()` stops at `&`. Whole-string matching needs the value cut at `&` first, or `FX=5&SX=10` selects Solid. The same path serves IR and remote `win&…` commands ([ir.cpp:606-614](../../wled00/ir.cpp#L606-L614)). Numbers parse to full width. HTTP gains ranges (today it never reaches the range branch). Names over HTTP: open question.
+- **HTTP `FX=`:** `updateVal()` passes a pointer into the whole query string ([util.cpp:155-161](../../wled00/util.cpp#L155-L161)); today `atoi()` stops at `&`. Whole-string matching needs the value cut at `&` first, or `FX=5&SX=10` selects Solid. The same path serves IR and remote `win&…` commands ([ir.cpp:606-614](../../wled00/ir.cpp#L606-L614)). The value (up to the next `&`, or the end) goes to `EffectChange::fromString()`, so HTTP accepts names, expressions and full-width numbers like JSON does, and gains ranges (today it never reaches the range branch).
+  - **Decoding:** for `/win` requests the value is already URL-decoded: `handleSet()` gets `request->url()` ([wled_server.cpp:823](../../wled00/wled_server.cpp#L823)), which ESPAsyncWebServer decodes (`_url = urlDecode(u)`, WebRequest.cpp:311; `+` becomes a space). The other `handleSet()` callers (IR, remote, MQTT, UDP, JSON `"win"`, presets) pass raw strings. So `FX=` does no decoding of its own.
+  - **Limits:** a name containing `&` cannot be selected over HTTP, because `%26` is decoded before the value is cut at `&` (no in-tree name contains `&`). Clients send `+` in a name as `%2B`, and spaces as `%20` or `+`.
 - **Preset fallback:** `applyPresetWithFallback(…, uint8_t effectID, …)` ([presets.cpp:137-141](../../wled00/presets.cpp#L137-L141)), IR `presetFallback()` ([ir.cpp:74](../../wled00/ir.cpp#L74)) and remote `presetWithFallback()` ([remote.cpp:124](../../wled00/remote.cpp#L124)) take an `EffectRef`. Keep the behaviour where a missing `"FX"` in custom commands falls back to a random effect (ir.cpp:600, remote.cpp:167).
 - **XML reply `<fx>` (xml.cpp) and MQTT `/v`:** carry the full index. They are not serialized state. Alexa, Hue and MQTT have no other effect-id code; playlists hold preset ids only.
 - **pixelforge.htm:** reads `fx` as a number at lines 489, 491, 511 and 1308; these change in the same commit as the switch to names in output. Its numeric sends (`fx:53`, `fx:122`; lines 1204-1205, 1327, 1338) keep working.
@@ -334,11 +338,11 @@ One PR for the whole sequence: the early commits only pay off at the end. Each c
 The PR description leads with the stability requirement (a preset naming "My Cool Effect" survives index changes; widening the id to `uint16_t` cannot do that), and presents commits 1-7 as steps toward commit 8. Commit 8, the wire break, is the likeliest place for a reviewer to want to cut the sequence.
 
 1. **`Effect`, `EffectIndex` and the effect list.** `Effect` with its `std::string_view` accessors; the core table as one padded array of `Effect` with no `id`; the runtime list of `const Effect*`; `Effects::fromIndex()`, `addEffect()`, `getHighestIndex()` and `all()`. Moves all callers, including the six registration usermods and the name and slider display usermods. Removes `getModeData`, `getModeFn`, `getModeCount`, `strip.addEffect`, `JSON_mode_names`, `extractModeName`/`extractModeSlider`/`extractModeDefaults` by id, `getModeDataSrc`. `addEffect()` stops filling core gaps; runtime indices follow `MODE_COUNT`.
-2. **`EffectRef` for `Segment::mode`, `SegmentCopy::mode` and `effectCurrent`.** Construction, stepping, `==`/`!=`, `index()`/`coreIndex()`, the JSON output converter (still writing the index), and the overload test. `setMode()` takes an `EffectRef`; service, blend and transition code use the pointer. Fix the sites that stop compiling: UDP receive and DMX (through `fromIndex()`), preset fallback (`applyPresetWithFallback`, `presetFallback`, `presetWithFallback`), nightlight `colNlT`, `relativeChange`, button `%=`, `DEFAULT_MODE`, usermod byte copies; also xml.cpp printf and overlay.cpp `mode > 0`. Relational operators and `a - b`, if kept, land here too.
-3. **`EffectChange` with the strict grammar.** `fromExpression()` implementing the spec, the none state, `apply()`, the JSON input converter, HTTP `FX=` (value cut at `&`), button, IR and remote. Removes effect handling from `getVal()`.
+2. **`EffectRef` for `Segment::mode`, `SegmentCopy::mode` and `effectCurrent`.** Construction, stepping, `==`/`!=`, `index()`/`coreIndex()`, the JSON output converter (still writing the index), and the overload test. `setMode()` takes an `EffectRef`; service, blend and transition code use the pointer. Fix the sites that stop compiling: UDP receive and DMX (through `fromIndex()`), preset fallback (`applyPresetWithFallback`, `presetFallback`, `presetWithFallback`), nightlight `colNlT`, `relativeChange`, button `%=`, `DEFAULT_MODE`, usermod byte copies; also xml.cpp printf and overlay.cpp `mode > 0`. The ordering operators and `a - b` land here too.
+3. **`EffectChange` with the strict grammar.** `fromExpression()` implementing the spec, the none state, `apply()`, the JSON input converter, HTTP `FX=` (value cut at `&`), button, IR and remote. Strings go through `fromExpression()` directly; there are no names yet. Removes effect handling from `getVal()`.
 4. **Usermod indices start at 256, full width everywhere.** JSON `fx`, HTTP `FX=`, XML, MQTT, `/json/effects`/`fxdata`/`fxcount`.
 5. **Naming rule and uniqueness** in `Effects::addEffect()`: `Effects::find()`, `fromExpression()` for the rule, and the compile-time check of core names if feasible (declare the `_data_FX_*` strings `static constexpr … PROGMEM`, as `builtinFXList` already is, [FX.cpp:11571](../../wled00/FX.cpp#L11571); `createBuiltinFXTable()` calls a non-`constexpr` function on failure, which makes it a compile error); otherwise a boot-time check in debug builds.
-6. **Effect names accepted in `"fx"` input.** The input converter gains name lookup first, the array and object forms; IR and remote `"FX"` get names through the same parser.
+6. **Effect names accepted in input.** `EffectChange::fromString()` (name first, then expression), used by the JSON input converter and HTTP `FX=`; the array and object forms. IR, remote and MQTT get names through the same paths.
 7. **The UI uses `/json/fxmap`**, added in the same commit as its first caller.
 8. **Effects serialized by name (breaking).** The `EffectRef` output converter writes the name, in state and presets; the UI and pixelforge read names. Needs the release notes above and a WLED-Docs PR.
 9. *(optional)* **Compatibility shim** for the removed C++ APIs.
@@ -369,9 +373,14 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 
 - Palettes have the same shape (byte `effectPalette`, unstable custom palette ids, `"pal"` accepting `~`/`r`). Out of scope; see the adjacent upstream PR #6094. `EffectRef`/`EffectChange` may serve as a template later.
 
+## Try during implementation
+
+These affect the implementation, not the design.
+
+- `constexpr EffectChange::fromExpression()` over `std::string_view`, to drive the compile-time check of core names (commit 5). Otherwise a boot-time check in debug builds.
+- `EffectRef(unsigned)`: keep, or drop it so that unsigned values (like `uint32_t` already) must go through `fromIndex()`. `int` must stay: it is what gives literals an exact match. Decide by what the in-tree call sites need.
+- Making `for (EffectRef e = 0; e < n; ++e)` terminate, if it falls out cheaply.
+
 ## Open questions
 
-- Compile-time check of core names: can `fromExpression()` be `constexpr` over `std::string_view`?
-- Relational operators and `a - b`: keep (sketched above)? Is there a way to make `for (EffectRef e = 0; e < n; ++e)` terminate, or should such loops be steered to `Effects::all()`?
-- Names over HTTP `FX=`: accept them? That needs URL decoding of the value.
-- `EffectRef(unsigned)`: keep, or drop it so that unsigned values (like `uint32_t` today) must go through `fromIndex()`? `int` must stay: it is what gives literals an exact match.
+None at the moment.
