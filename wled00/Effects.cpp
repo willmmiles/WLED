@@ -5,7 +5,7 @@ namespace wled {
 
 /*
  * Effect list
- * Core effects live in a table in flash (Effects::coreEffects, see FX.cpp), indexed by FX_MODE_*.
+ * Core effects live in a table in flash (Effects::coreTable, see FX.cpp), indexed by FX_MODE_*.
  * Effects added at runtime (by usermods) are kept in a list in RAM, which allocates nothing unless
  * an effect is added. The list only grows, so an effect's index never changes while the firmware runs.
  */
@@ -20,7 +20,7 @@ static constexpr EffectIndex RUNTIME_INDEX_BASE = MODE_COUNT;  // index of the f
 
 // Returns the core effect in a table slot, or nullptr if that slot is empty
 static inline const Effect* coreEffect(size_t slot) {
-  const Effect* effect = &Effects::coreEffects[slot];
+  const Effect* effect = &Effects::coreTable.fx[slot];
   return effect->data ? effect : nullptr;
 }
 
@@ -41,7 +41,7 @@ const Effect* Effects::fromIndex(EffectIndex index) {
 EffectIndex Effects::indexOf(const Effect* effect) {
   // core effects: by position in the table (compared as integers: the table and effect may be unrelated objects)
   uintptr_t address = reinterpret_cast<uintptr_t>(effect);
-  uintptr_t tableStart = reinterpret_cast<uintptr_t>(coreEffects);
+  uintptr_t tableStart = reinterpret_cast<uintptr_t>(coreTable.fx);
   if (address >= tableStart && address < tableStart + MODE_COUNT * sizeof(Effect)) return (address - tableStart) / sizeof(Effect);
   const auto& list = runtimeEffects();
   for (size_t position = 0; position < list.size(); position++) {
@@ -92,7 +92,7 @@ Effects::Iterator::Iterator(size_t position) : _position(position) {
 }
 
 const Effect* Effects::Iterator::operator*() const {
-  return (_position < MODE_COUNT) ? &coreEffects[_position] : runtimeEffects()[_position - MODE_COUNT];
+  return (_position < MODE_COUNT) ? &coreTable.fx[_position] : runtimeEffects()[_position - MODE_COUNT];
 }
 
 Effects::Iterator& Effects::Iterator::operator++() {

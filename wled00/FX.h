@@ -401,7 +401,12 @@ struct Effect {
 };
 
 namespace Effects {
-  extern const Effect *const coreEffects;      // internal: the core table in flash (MODE_COUNT slots); defined in FX.cpp
+  // The core effect table, indexed by FX_MODE_*: built at compile time, in flash; empty slots have no data
+  struct CoreTable {
+    Effect fx[MODE_COUNT];
+    constexpr void add(uint8_t id, effect_function fcn, const char *data) { fx[id] = Effect(data, fcn); }  // fills a slot (table construction)
+  };
+  extern const CoreTable coreTable;            // internal: defined in FX.cpp
 
   const Effect *fromIndex(EffectIndex index);  // effect at an index; a missing core index gives the next core effect; nullptr if none
   EffectIndex indexOf(const Effect *effect);   // index of an effect in the list

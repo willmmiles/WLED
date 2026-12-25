@@ -11298,19 +11298,11 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
 //////////////////////////////////////////////////////////////////////////////////////////
 // mode data
 
-// The core effect table is built at compile time and put in flash, indexed by FX_MODE_* (an effect's index).
-// Slots of effects that are not compiled in stay empty (data == nullptr).
+// The core effect table (Effects::coreTable) is built at compile time and put in flash, indexed by FX_MODE_*
+// (an effect's index). Slots of effects that are not compiled in stay empty (data == nullptr).
 // Effects added at runtime are kept in a list in RAM (Effects.cpp).
-struct BuiltinFXTable {
-  wled::Effect fx[MODE_COUNT];
-
-  constexpr void add(uint8_t id, wled::effect_function mode_fcn, const char *mode_name) {
-    fx[id] = wled::Effect(mode_name, mode_fcn);
-  }
-};
-
-static constexpr BuiltinFXTable createBuiltinFXTable() {
-  BuiltinFXTable fxList{};
+static constexpr wled::Effects::CoreTable createBuiltinFXTable() {
+  wled::Effects::CoreTable fxList{};
 
   fxList.add(FX_MODE_STATIC, &mode_static, _data_FX_MODE_STATIC); // Solid must be first!
   fxList.add(FX_MODE_COPY, &mode_copy_segment, _data_FX_MODE_COPY);
@@ -11562,9 +11554,8 @@ static constexpr BuiltinFXTable createBuiltinFXTable() {
   return fxList;
 }
 
-static constexpr BuiltinFXTable builtinFXList PROGMEM = createBuiltinFXTable();
-const wled::Effect *const wled::Effects::coreEffects = builtinFXList.fx;
+constexpr wled::Effects::CoreTable wled::Effects::coreTable PROGMEM = createBuiltinFXTable();
 
 void WS2812FX::setupEffectData() {
-  // Built-in effects are defined at compile time in PROGMEM (builtinFXList).
+  // Built-in effects are defined at compile time in PROGMEM (Effects::coreTable).
 }

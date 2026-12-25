@@ -1460,7 +1460,7 @@ void WS2812FX::service() {
         _currentSegment = &seg;             // set current segment for effect functions (SEGMENT & SEGENV)
         // workaround for on/off transition to respect blending style
         const wled::Effect *effect = wled::Effects::fromIndex(seg.mode);
-        (effect ? effect : &wled::Effects::coreEffects[FX_MODE_STATIC])->fcn(); // run new/current mode (needed for bri workaround); Solid if mode is invalid
+        (effect ? effect : &wled::Effects::coreTable.fx[FX_MODE_STATIC])->fcn(); // run new/current mode (needed for bri workaround); Solid if mode is invalid
         seg.call++;
         // if segment is in transition and no old segment exists we don't need to run the old mode
         // (blendSegments() takes care of On/Off transitions and clipping)
@@ -1473,7 +1473,7 @@ void WS2812FX::service() {
           _currentSegment = segO;           // set current segment
           // workaround for on/off transition to respect blending style
           const wled::Effect *oldEffect = wled::Effects::fromIndex(segO->mode);
-          (oldEffect ? oldEffect : &wled::Effects::coreEffects[FX_MODE_STATIC])->fcn(); // run old mode (needed for bri workaround; semaphore!!)
+          (oldEffect ? oldEffect : &wled::Effects::coreTable.fx[FX_MODE_STATIC])->fcn(); // run old mode (needed for bri workaround; semaphore!!)
           segO->call++;                     // increment old mode run counter
           Segment::modeBlend(false);        // unset flag
         }
