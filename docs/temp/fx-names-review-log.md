@@ -464,3 +464,16 @@ Tests (both boards, all stages): `/json/state`, `/json/si`, `/json`: `"ef"` is t
 | nodemcuv2_160_bench | 921,947 (+240) | 45,256 |
 
 Reviews (agent, CodeRabbit) of this change are deferred to the end, at the user's request.
+
+### Reviews of the "ef" rework
+
+- CodeRabbit (base ac2fad37f, head 85f96a361): 0 findings.
+- Agent: precedence code, playlist unload, `fxdef`, writers/readers, downgrade claim (16.x has no `"ef"` handling) all correct; python-wled ignores the new key (its base model forbids no extra keys) and live `"fx"` is unchanged.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Restoring full saved state from another build onto a device that already shows the saved effect selects the stale `"fx"` index (the documented edge case) — possibly more common than echo-and-edit clients | Design trade-off: raised with the user (rule unchanged pending their decision). |
+| 2 | With a seg object and no id, one request can resolve differently per segment | Documented in the code comment (fixup 5c7bce42e) and the design notes. |
+| 3 | python-wled parses preset segments (`Preset.segments`, `effect_id` alias `"fx"`, default 0): presets written by this version show effect 0 there (display only; presets are applied by id) | Release-note item added to the design notes. |
+| 4 | python-wled's `"fx"` field is typed `int | str`; the precise statement is that it maps effects by integer index | Design notes reworded. |
+| 5 | Comments fine | — |
