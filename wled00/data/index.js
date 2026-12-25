@@ -1566,7 +1566,7 @@ function readState(s,command=false)
 	}
 
 	selectedPal = i.pal;
-	selectedFx = fxName(i.fx); // the state's "fx" is the effect index
+	selectedFx = i.ef; // the effect name
 	redrawPalPrev(); // if any color changed (random palette did at least)
 	updateUI();
 	return true;
@@ -1593,13 +1593,6 @@ function readState(s,command=false)
 // Note: Effects can override default pattern behaviour
 //       - FadeToBlack can override the background setting
 //       - Defining SEGCOL(<i>) can override a specific palette using these values (e.g. Color Gradient)
-// name of the effect at an index (Solid if there is none)
-function fxName(id)
-{
-	for (const [name, ef] of Object.entries(eJson)) if (ef.id === id) return name;
-	return "Solid";
-}
-
 function setEffectParameters(effect)
 {
 	if (!eJson[effect]) return;
@@ -2421,7 +2414,7 @@ function setFX(el = null)
 		gId("fx").lastElementChild.close();
 	}
 
-	var obj = {"seg": {"fx": ef, "fxdef": cfg.comp.fxdef}}; // select by name; fxdef sets effect parameters to default values
+	var obj = {"seg": {"ef": ef, "fxdef": cfg.comp.fxdef}}; // select by name; fxdef sets effect parameters to default values
 	requestJson(obj);
 }
 
