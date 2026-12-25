@@ -907,16 +907,15 @@ function populateSegments(s)
 
 function populateEffects()
 {
-	var effects = {};
 	var html = "";
 
-	// Created sorted dictionary of effects
-	effects["Solid"] = eJson["Solid"];
+	// Create a sorted list of [name, effect] pairs, Solid first (an array: object keys that look like integers would be reordered)
+	var effects = [["Solid", eJson["Solid"]]];
 	for (let effect of Object.keys(eJson).sort((a,b) => (a).localeCompare(b))) {
-		effects[effect] = eJson[effect];
+		if (effect !== "Solid") effects.push([effect, eJson[effect]]);
 	}
 
-	for (const [name, ef] of Object.entries(effects)) {
+	for (const [name, ef] of effects) {
 		// add slider and color control to setFX (used by requestjson)
 		let nm = esc(name)+" "; // escape the name; indicator entities are appended below
 		let fd = ef["info"];
@@ -933,7 +932,7 @@ function populateEffects()
 			if (m.includes('v')) nm += "&#9834;"; // volume effects
 			if (m.includes('f')) nm += "&#9835;"; // frequency effects
 		}
-		html += generateListItemHtml('fx',name,nm,'setFX','',fd);
+		html += generateListItemHtml('fx',name,nm,'setFX','',fd,ef["id"]); // the tooltip shows the effect index
 	}
 
 	gId('fxlist').innerHTML=html;
@@ -1046,10 +1045,10 @@ function genPalPrevCss(id)
 	return `background: linear-gradient(to right,${gradient.join()});`;
 }
 
-function generateListItemHtml(listName, id, name, clickAction, extraHtml = '', effectPar = '')
+function generateListItemHtml(listName, id, name, clickAction, extraHtml = '', effectPar = '', title = id)
 {
-	return `<div class="lstI${(id==0 || (listName=='fx' && id=='Solid'))?' sticky':''}" data-id="${esc(id)}" ${effectPar===''?'':'data-opt="'+effectPar+'" '}onClick="${clickAction}(this)">`+
-		`<label title="(${esc(id)})" class="radio schkl" onclick="event.preventDefault()">`+ // (#1984)
+	return `<div class="lstI${(listName=='fx' ? id==='Solid' : id==0)?' sticky':''}" data-id="${esc(id)}" ${effectPar===''?'':'data-opt="'+esc(effectPar)+'" '}onClick="${clickAction}(this)">`+
+		`<label title="(${esc(title)})" class="radio schkl" onclick="event.preventDefault()">`+ // (#1984)
 			`<input type="radio" value="${esc(id)}" name="${listName}">`+
 			`<span class="radiomark"></span>`+
 			`<div class="lstIcontent">`+
