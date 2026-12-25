@@ -62,7 +62,7 @@ Previously undocumented inputs may change behaviour. For example, `"fx":"random"
 
 Every place that holds a reference to an effect uses one type, `EffectRef` (name provisional): the global `effectCurrent`, `Segment::mode`, and parameters and members elsewhere. It wraps a `const Effect*` and provides:
 
-- implicit construction from an ordinal; a missing ordinal gives Solid
+- implicit construction from an ordinal, with the `setMode()` rule: an ordinal in a gap gives the next existing effect, beyond the highest ordinal gives Solid
 - `==` and `!=` against an ordinal, and against another `EffectRef`
 - `<`, `<=`, `>`, `>=` against an ordinal (both operand orders) and against another `EffectRef`, comparing ordinals. No deprecation warning. They keep old range checks such as `if (effectCurrent >= MODE_COUNT) effectCurrent = 0;` compiling; with wrapping steps those checks are dead for core effects, and stepping forward into a usermod effect snaps back to 0, so those mods still never reach usermod effects, as today.
 - `++`, `--`, `+=`, `-=`, and `ref + n`, `n + ref`, `ref - n`: step `n` effects over effects that exist, wrapping around. Old code that wrote `effectCurrent + 1` and relied on `setMode()` to skip gaps gets the same result.
@@ -70,7 +70,7 @@ Every place that holds a reference to an effect uses one type, `EffectRef` (name
 - `->` for the `Effect`, and an explicit `.ordinal()`: full width, valid within this build only
 - `.coreOrdinal()`: `uint8_t`, 255 when the effect is not a core effect. The only accessor byte-wide interfaces (UDP, DMX) use, so the "255 means keep your own effect" rule lives in one place and byte-wide code never touches `.ordinal()`.
 
-`EffectRef` is **never null**: construction from a missing ordinal gives Solid, and holders never check for null. Lookups that can genuinely fail (name lookup for the array form, the duplicate check in `addEffect()`) return `std::optional<EffectRef>`, not a naked pointer, so each fallback to Solid is a visible choice at the call site.
+`EffectRef` is **never null**: construction from any ordinal yields an effect (the `setMode()` rule above), and holders never check for null. Lookups that can genuinely fail (name lookup for the array form, the duplicate check in `addEffect()`) return `std::optional<EffectRef>`, not a naked pointer, so each fallback to Solid is a visible choice at the call site.
 
 ESP8266 builds as C++17 (no rewritten comparison candidates) and ESP32 as C++20 or later (with them), so every mixed operator is written for both operand orders (or as a small template), and the operators must compile unambiguously under both standards: under C++20 a written candidate beats a rewritten one, so this holds, but build both platforms when changing them. `ref >= MODE_COUNT` converts `int` to `ordinal_t` (a standard conversion), which beats constructing an `EffectRef` from the `int` (a user-defined conversion), so mixed overloads are not ambiguous.
 
@@ -139,7 +139,7 @@ Changes from today's `parseNumber()`/`getVal()`, all to undocumented or buggy be
 
 Naming rule: a name is reserved exactly when `parseLegacy(name)` returns a value. Only whole-string matches are reserved: `r`, `12`, `~12` and `4~10r` are not valid names, while `~Cool`, `5~Cool`, `r2d2` and `random` are.
 
-Ordinal rule for `N` and JSON numbers: an ordinal in a gap selects the next existing effect; beyond the highest ordinal selects Solid. This matches today's `setMode()` ([FX_fcn.cpp:723-724](../../wled00/FX_fcn.cpp#L723-L724)). `EffectRef`'s implicit construction from an ordinal should use the same rule, so that `effectCurrent = n` in old code behaves as today (see open questions).
+Ordinal rule for `N` and JSON numbers: an ordinal in a gap selects the next existing effect; beyond the highest ordinal selects Solid. This matches today's `setMode()` ([FX_fcn.cpp:723-724](../../wled00/FX_fcn.cpp#L723-L724)). `EffectRef`'s implicit construction from an ordinal uses the same rule, so that `effectCurrent = n` in old code behaves as today.
 
 ## JSON converters
 
@@ -204,6 +204,5 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 
 ## Open questions
 
-- `EffectRef(ordinal)` for a missing ordinal: "next existing, Solid beyond the end" (matches `setMode()` and the JSON rule), or plain Solid as written above? Recommended: the `setMode()` rule everywhere.
 - Compile-time check of core names: how feasible is it (commit 5)? Can `parseLegacy()` be `constexpr` over `std::string_view`?
 - Name lookup order between static usermod effects and runtime effects, if both can override.
