@@ -154,9 +154,8 @@ static int re_effectCmp(const void *ap, const void *bp) {
  * Copy the label of an effect's slider into dest (the standard label for "!").
  * Returns its length; 0 if the effect does not use that slider.
  */
-static size_t re_sliderLabel(uint8_t fx, unsigned slider, char *dest, size_t size) {
-  const wled::Effect *effect = wled::Effects::fromIndex(fx);
-  std::string_view label = effect ? effect->sliderLabel(slider) : "";
+static size_t re_sliderLabel(wled::EffectRef effect, unsigned slider, char *dest, size_t size) {
+  std::string_view label = effect->sliderLabel(slider);
   if (label == "!") label = wled::Effects::standardSliderLabel(slider);
   size_t length = std::min(label.size(), size - 1);
   snprintf_P(dest, size, PSTR("%.*s"), (int)length, label.data());
@@ -596,7 +595,7 @@ void RotaryEncoderUIUsermod::loop()
     findCurrentEffectAndPalette();
   }
 
-  if ((modes_count && wled::Effects::indexOf(modes_sorted[effectCurrentIndex]) != effectCurrent) || palettes_alpha_indexes[effectPaletteIndex] != effectPalette) {
+  if ((modes_count && modes_sorted[effectCurrentIndex] != effectCurrent) || palettes_alpha_indexes[effectPaletteIndex] != effectPalette) {
     DEBUG_PRINTLN(F("Current mode or palette changed."));
     currentEffectAndPaletteInitialized = false;
   }
@@ -726,7 +725,7 @@ void RotaryEncoderUIUsermod::findCurrentEffectAndPalette() {
 
   effectCurrentIndex = 0;
   for (size_t i = 0; i < modes_count; i++) {
-    if (wled::Effects::indexOf(modes_sorted[i]) == effectCurrent) {
+    if (modes_sorted[i] == effectCurrent) {
       effectCurrentIndex = i;
       DEBUG_PRINTLN(F("Found current mode."));
       break;
@@ -797,7 +796,7 @@ void RotaryEncoderUIUsermod::changeEffect(bool increase) {
 #endif
   if (!modes_count) return;  // no effect list (out of memory)
   effectCurrentIndex = max(min((increase ? effectCurrentIndex+1 : effectCurrentIndex-1), (int)modes_count-1), 0);
-  effectCurrent = wled::Effects::indexOf(modes_sorted[effectCurrentIndex]);
+  effectCurrent = modes_sorted[effectCurrentIndex];
   stateChanged = true;
   if (applyToAll) {
     for (unsigned i=0; i<strip.getSegmentsNum(); i++) {
@@ -811,7 +810,7 @@ void RotaryEncoderUIUsermod::changeEffect(bool increase) {
   }
   lampUdated();
 #ifdef USERMOD_FOUR_LINE_DISPLAY
-  display->showCurrentEffectOrPalette(effectCurrent, nullptr, 3);
+  display->showCurrentEffect(effectCurrent, 3);
 #endif
 }
 

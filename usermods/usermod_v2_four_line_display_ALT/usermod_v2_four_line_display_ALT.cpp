@@ -336,7 +336,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
     if (displayTurnedOff) needRedraw = true;
     else {
       if (knownPalette != effectPalette) { showCurrentEffectOrPalette(effectPalette, JSON_palette_names, 2); knownPalette = effectPalette; }
-      if (knownMode    != effectCurrent) { showCurrentEffectOrPalette(effectCurrent, nullptr, 3); knownMode = effectCurrent; }
+      if (knownMode    != effectCurrent) { showCurrentEffect(effectCurrent, 3); knownMode = effectCurrent; }
       lastRedraw = now;
       return;
     }
@@ -394,7 +394,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
   showCurrentEffectOrPalette(knownPalette, JSON_palette_names, 2); //Palette info
 
   // Fourth row
-  showCurrentEffectOrPalette(knownMode, nullptr, 3); //Effect Mode info
+  showCurrentEffect(knownMode, 3); //Effect Mode info
 }
 
 void FourLineDisplayUsermod::updateBrightness() {
@@ -487,28 +487,32 @@ void FourLineDisplayUsermod::drawArrow() {
   lockRedraw = false;
 }
 
-//Display the current effect or palette (desiredEntry)
-// on the appropriate line (row).
-// qstring: the palette names (JSON_palette_names), or nullptr for an effect (inputEffPal is its index)
+//Display the current palette (desiredEntry) on the appropriate line (row).
+// qstring: the palette names (JSON_palette_names)
 void FourLineDisplayUsermod::showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row) {
+  char lineBuffer[MAX_JSON_CHARS];
+  unsigned printedChars = extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1); // Find the palette name in JSON
+  showName(lineBuffer, printedChars, row);
+}
+
+//Display the current effect on the appropriate line (row).
+void FourLineDisplayUsermod::showCurrentEffect(wled::EffectRef effect, uint8_t row) {
+  char lineBuffer[MAX_JSON_CHARS];
+  std::string_view effectName = effect->name();
+  unsigned printedChars = std::min(effectName.size(), sizeof(lineBuffer) - 1);
+  snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)printedChars, effectName.data());
+  showName(lineBuffer, printedChars, row);
+}
+
+//Display an effect or palette name (lineBuffer, printedChars long; modified) on the appropriate line (row).
+void FourLineDisplayUsermod::showName(char *lineBuffer, unsigned printedChars, uint8_t row) {
 #if defined(ARDUINO_ARCH_ESP32) && defined(FLD_ESP32_USE_THREADS)
   unsigned long now = millis();
   while (drawing && millis()-now < 125) delay(1); // wait if someone else is drawing
   if (drawing || lockRedraw) return;
 #endif
-  char lineBuffer[MAX_JSON_CHARS];
   if (overlayUntil == 0) {
     lockRedraw = true;
-    unsigned printedChars;
-    if (qstring) {
-      // Find the palette name in JSON
-      printedChars = extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1);
-    } else {
-      const wled::Effect *effect = wled::Effects::fromIndex(inputEffPal);
-      std::string_view effectName = effect ? effect->name() : "";
-      printedChars = std::min(effectName.size(), sizeof(lineBuffer) - 1);
-      snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)printedChars, effectName.data());
-    }
     if (lineBuffer[0]=='*' && lineBuffer[1]==' ') {
       // remove "* " from dynamic palettes
       for (unsigned i=2; i<=printedChars; i++) lineBuffer[i-2] = lineBuffer[i]; //include '\0'

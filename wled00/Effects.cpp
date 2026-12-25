@@ -157,4 +157,87 @@ int Effect::defaultValue(std::string_view key) const {
   return -1;
 }
 
+
+/*
+ * EffectRef
+ */
+
+const Effect* EffectRef::resolve(int index) {
+  const Effect* effect = (index >= 0 && index <= UINT16_MAX) ? Effects::fromIndex(index) : nullptr;
+  return effect ? effect : solid();
+}
+
+uint8_t EffectRef::coreIndex() const {
+  EffectIndex idx = index();
+  return (idx < EFFECT_INDEX_NONE) ? idx : EFFECT_INDEX_NONE;
+}
+
+// Position of an effect among the existing effects (in index order), and the number of existing effects
+static size_t effectPosition(const Effect* effect, size_t& count) {
+  size_t position = 0;
+  count = 0;
+  for (const Effect* e : Effects::all()) {
+    if (e == effect) position = count;
+    count++;
+  }
+  return position;
+}
+
+EffectRef& EffectRef::operator+=(int steps) {
+  size_t count;
+  size_t position = effectPosition(_effect, count);
+  int target = ((int)position + steps) % (int)count;  // wrap around in both directions
+  if (target < 0) target += count;
+  for (const Effect* e : Effects::all()) {
+    if (target-- == 0) { _effect = e; break; }
+  }
+  return *this;
+}
+
+int operator-(EffectRef a, EffectRef b) {
+  size_t count;
+  return (int)effectPosition(a._effect, count) - (int)effectPosition(b._effect, count);
+}
+
+
+/*
+ * Compile-time checks of EffectRef's conversions and operators (FX.h): what old code that held an effect
+ * index may still do, and what must not compile. They must hold under C++17 (ESP8266) and C++20 (ESP32).
+ */
+namespace {
+  template <typename A, typename B, typename = void> struct CanEqual : std::false_type {};
+  template <typename A, typename B> struct CanEqual<A, B, std::void_t<decltype(std::declval<A>() == std::declval<B>())>> : std::true_type {};
+  template <typename A, typename B, typename = void> struct CanLess : std::false_type {};
+  template <typename A, typename B> struct CanLess<A, B, std::void_t<decltype(std::declval<A>() < std::declval<B>())>> : std::true_type {};
+  template <typename A, typename = void> struct CanModulo : std::false_type {};
+  template <typename A> struct CanModulo<A, std::void_t<decltype(std::declval<A&>() %= 2)>> : std::true_type {};
+
+  static_assert(std::is_convertible<int, EffectRef>::value, "an index (FX_MODE_*) selects an effect");
+  static_assert(std::is_convertible<uint16_t, EffectRef>::value, "EffectIndex selects an effect");
+  static_assert(std::is_convertible<unsigned, EffectRef>::value, "unsigned selects an effect");
+  static_assert(std::is_convertible<const Effect*, EffectRef>::value, "lookups compose: setMode(Effects::fromIndex(i))");
+  static_assert(std::is_convertible<std::nullptr_t, EffectRef>::value, "nullptr gives Solid");
+  static_assert(!std::is_convertible<uint8_t, EffectRef>::value, "a byte must go through Effects::fromIndex()");
+  static_assert(!std::is_convertible<EffectRef, int>::value, "no conversion to an integer");
+  static_assert(!std::is_convertible<EffectRef, uint8_t>::value, "no conversion to a byte");
+  static_assert(!std::is_convertible<EffectRef, bool>::value, "no conversion to bool");
+  static_assert(!std::is_convertible<EffectRef, const Effect*>::value, "no implicit conversion to a pointer");
+  static_assert(CanEqual<EffectRef, EffectRef>::value && CanEqual<EffectRef, const Effect*>::value && CanEqual<const Effect*, EffectRef>::value, "comparison with effects");
+  static_assert(CanEqual<EffectRef, int>::value && CanEqual<int, EffectRef>::value && CanEqual<EffectRef, uint8_t>::value && CanEqual<EffectRef, unsigned>::value, "comparison with indices");
+  static_assert(CanLess<EffectRef, int>::value && CanLess<int, EffectRef>::value && CanLess<EffectRef, EffectRef>::value && CanLess<EffectRef, uint8_t>::value, "ordering by index");
+  static_assert(!CanModulo<EffectRef>::value, "no index arithmetic");
+  static_assert(std::is_same<decltype(std::declval<EffectRef>() + 1), EffectRef>::value && std::is_same<decltype(std::declval<EffectRef>() - std::declval<EffectRef>()), int>::value, "stepping");
+
+  // literal 0 is also a null pointer constant: these must not be ambiguous
+  [[maybe_unused]] void effectRefLiteralChecks(EffectRef ref) {
+    ref = 0;
+    ref = FX_MODE_STATIC;
+    ref = nullptr;
+    ref = EffectRef(0);
+    bool result = (ref == 0) || (0 == ref) || (ref != FX_MODE_STATIC) || (ref < MODE_COUNT) || (ref >= 0) || (ref == nullptr);
+    ++ref; --ref; ref += 2; ref -= 2; ref = ref + 1; ref = 1 + ref; ref = ref - 1;
+    (void)result;
+  }
+}
+
 } // namespace wled

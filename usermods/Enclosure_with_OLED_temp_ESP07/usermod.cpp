@@ -51,7 +51,7 @@ bool needRedraw = true;
 String knownSsid = "";
 IPAddress knownIp;
 uint8_t knownBrightness = 0;
-uint8_t knownMode = 0;
+wled::EffectRef knownMode;
 uint8_t knownPalette = 0;
 
 long lastUpdate = 0;
@@ -154,8 +154,7 @@ void userLoop() {
   // Third row with mode name
   u8x8.setCursor(2, 2);
   char lineBuffer[17];
-  const wled::Effect *effect = wled::Effects::fromIndex(knownMode);
-  std::string_view effectName = effect ? effect->name() : "";
+  std::string_view effectName = knownMode->name();
   snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)effectName.size(), effectName.data());
   u8x8.print(lineBuffer);
 

@@ -718,13 +718,10 @@ Segment &Segment::setOption(uint8_t n, bool val) {
   return *this;
 }
 
-Segment &Segment::setMode(uint8_t fx, bool loadDefaults) {
-  const wled::Effect *effect = wled::Effects::fromIndex(fx); // a missing core effect selects the next one
-  if (!effect) effect = wled::Effects::fromIndex(FX_MODE_STATIC); // set solid mode
-  fx = wled::Effects::indexOf(effect);
-  if (fx != mode) {
+Segment &Segment::setMode(wled::EffectRef effect, bool loadDefaults) {
+  if (effect != mode) {
     startTransition(strip.getTransition(), TRANSITION_KIND_EFFECT); // set effect transitions (always needs a segment copy for blending)
-    mode = fx;
+    mode = effect;
     int sOpt;
     // load default values from effect string
     if (loadDefaults) {
@@ -1459,8 +1456,7 @@ void WS2812FX::service() {
         seg.beginDraw(prog);                // set up parameters for get/setPixelColor() (will also blend colors and palette)
         _currentSegment = &seg;             // set current segment for effect functions (SEGMENT & SEGENV)
         // workaround for on/off transition to respect blending style
-        const wled::Effect *effect = wled::Effects::fromIndex(seg.mode);
-        (effect ? effect : &wled::Effects::coreTable.fx[FX_MODE_STATIC])->fcn(); // run new/current mode (needed for bri workaround); Solid if mode is invalid
+        seg.mode->fcn();                    // run new/current mode (needed for bri workaround)
         seg.call++;
         // if segment is in transition and no old segment exists we don't need to run the old mode
         // (blendSegments() takes care of On/Off transitions and clipping)
@@ -1472,8 +1468,7 @@ void WS2812FX::service() {
           segO->beginDraw(prog);            // set up palette & colors (also sets draw dimensions), parent segment has transition progress
           _currentSegment = segO;           // set current segment
           // workaround for on/off transition to respect blending style
-          const wled::Effect *oldEffect = wled::Effects::fromIndex(segO->mode);
-          (oldEffect ? oldEffect : &wled::Effects::coreTable.fx[FX_MODE_STATIC])->fcn(); // run old mode (needed for bri workaround; semaphore!!)
+          segO->mode->fcn();                // run old mode (needed for bri workaround; semaphore!!)
           segO->call++;                     // increment old mode run counter
           Segment::modeBlend(false);        // unset flag
         }
