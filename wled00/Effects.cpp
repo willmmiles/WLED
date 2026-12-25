@@ -1,0 +1,159 @@
+#include "wled.h"
+#include <new>
+
+namespace wled {
+
+/*
+ * Effect list
+ * Core effects live in a table in flash (Effects::coreEffects, see FX.cpp), indexed by FX_MODE_*.
+ * Effects added at runtime (by usermods) are kept in a list in RAM, which allocates nothing unless
+ * an effect is added. The list only grows, so an effect's index never changes while the firmware runs.
+ */
+
+// Runtime effect list; a function-local static so that it is constructed before first use
+static std::vector<const Effect*>& runtimeEffects() {
+  static std::vector<const Effect*> list;
+  return list;
+}
+
+static constexpr EffectIndex RUNTIME_INDEX_BASE = MODE_COUNT;  // index of the first runtime effect
+
+// Returns the core effect in a table slot, or nullptr if that slot is empty
+static inline const Effect* coreEffect(size_t slot) {
+  const Effect* effect = &Effects::coreEffects[slot];
+  return effect->data ? effect : nullptr;
+}
+
+const Effect* Effects::fromIndex(EffectIndex index) {
+  if (index < MODE_COUNT) {
+    for (size_t slot = index; slot < MODE_COUNT; slot++) {  // a missing core effect selects the next core effect
+      const Effect* effect = coreEffect(slot);
+      if (effect) return effect;
+    }
+    return nullptr;
+  }
+  if (index == EFFECT_INDEX_NONE || index < RUNTIME_INDEX_BASE) return nullptr;
+  const auto& list = runtimeEffects();
+  size_t position = index - RUNTIME_INDEX_BASE;
+  return position < list.size() ? list[position] : nullptr;
+}
+
+EffectIndex Effects::indexOf(const Effect* effect) {
+  // core effects: by position in the table (compared as integers: the table and effect may be unrelated objects)
+  uintptr_t address = reinterpret_cast<uintptr_t>(effect);
+  uintptr_t tableStart = reinterpret_cast<uintptr_t>(coreEffects);
+  if (address >= tableStart && address < tableStart + MODE_COUNT * sizeof(Effect)) return (address - tableStart) / sizeof(Effect);
+  const auto& list = runtimeEffects();
+  for (size_t position = 0; position < list.size(); position++) {
+    if (list[position] == effect) return RUNTIME_INDEX_BASE + position;
+  }
+  return EFFECT_INDEX_NONE;
+}
+
+EffectIndex Effects::getHighestIndex() {
+  return RUNTIME_INDEX_BASE + runtimeEffects().size() - 1;
+}
+
+const Effect* Effects::addEffect(const Effect* effect) {
+  if (!effect) return nullptr;
+  auto& list = runtimeEffects();
+  if (RUNTIME_INDEX_BASE + list.size() >= EFFECT_INDEX_NONE) {  // indices must fit in a byte (Segment::mode)
+    DEBUG_PRINTF_P(PSTR("WARNING: effect list full, could not add effect: %s\n"), effect->data);
+    return nullptr;
+  }
+  list.push_back(effect);
+  return effect;
+}
+
+const Effect* Effects::addEffect(const char* data, effect_function fcn) {
+  const Effect* effect = new (std::nothrow) Effect(data, fcn);  // never freed: effects stay registered
+  if (!effect) return nullptr;
+  if (!addEffect(effect)) {
+    delete effect;
+    return nullptr;
+  }
+  return effect;
+}
+
+const char* Effects::standardSliderLabel(unsigned slider) {
+  switch (slider) {
+    case 0:  return "FX Speed";
+    case 1:  return "FX Intensity";
+    case 2:  return "FX Custom 1";
+    case 3:  return "FX Custom 2";
+    case 4:  return "FX Custom 3";
+    default: return "FX Custom";
+  }
+}
+
+// Iteration: positions 0..MODE_COUNT-1 are core table slots (empty ones are skipped), then the runtime list
+Effects::Iterator::Iterator(size_t position) : _position(position) {
+  while (_position < MODE_COUNT && !coreEffect(_position)) ++_position;
+}
+
+const Effect* Effects::Iterator::operator*() const {
+  return (_position < MODE_COUNT) ? &coreEffects[_position] : runtimeEffects()[_position - MODE_COUNT];
+}
+
+Effects::Iterator& Effects::Iterator::operator++() {
+  *this = Iterator(_position + 1);
+  return *this;
+}
+
+EffectIndex Effects::Iterator::index() const {
+  return (_position < MODE_COUNT) ? _position : RUNTIME_INDEX_BASE + (_position - MODE_COUNT);
+}
+
+Effects::Iterator Effects::Range::begin() const { return Iterator(0); }
+Effects::Iterator Effects::Range::end() const { return Iterator(MODE_COUNT + runtimeEffects().size()); }
+
+
+/*
+ * Effect metadata accessors
+ * data is in flash; on ESP8266 the byte reads below rely on the unaligned/byte access exception handler.
+ */
+
+std::string_view Effect::name() const {
+  size_t length = 0;
+  while (data[length] != '\0' && data[length] != '@') length++;
+  return std::string_view(data, length);
+}
+
+std::string_view Effect::sliderLabel(unsigned slider) const {
+  // slider labels are the comma-separated list between '@' and the first ';'
+  const char* at = data;
+  while (*at != '\0' && *at != '@') at++;
+  const char* sectionEnd = at;
+  if (*at == '@') {
+    sectionEnd = at + 1;
+    while (*sectionEnd != '\0' && *sectionEnd != ';') sectionEnd++;
+  }
+  if (*at != '@' || *sectionEnd != ';') return (slider < 2) ? "!" : "";  // no slider data: speed and intensity only
+  const char* label = at + 1;
+  for (unsigned i = 0; i < slider; i++) {
+    while (label < sectionEnd && *label != ',') label++;
+    if (label >= sectionEnd) return "";  // fewer sliders than requested
+    label++;  // skip ','
+  }
+  const char* labelEnd = label;
+  while (labelEnd < sectionEnd && *labelEnd != ',' && *labelEnd != '=') labelEnd++;  // a label may carry "=default"
+  return std::string_view(label, labelEnd - label);
+}
+
+int Effect::defaultValue(std::string_view key) const {
+  // defaults are the comma-separated "key=value" list after the last ';' (e.g. "Juggle@!,Trail;!,!,;!;012;sx=16,ix=240")
+  const char* section = nullptr;
+  for (const char* c = data; *c != '\0'; c++) if (*c == ';') section = c + 1;
+  if (!section) return -1;
+  while (*section != '\0') {
+    const char* itemEnd = section;
+    while (*itemEnd != '\0' && *itemEnd != ',') itemEnd++;
+    const char* equals = section;
+    while (equals < itemEnd && *equals != '=') equals++;
+    if (equals < itemEnd && std::string_view(section, equals - section) == key) return atoi(equals + 1);
+    section = (*itemEnd == ',') ? itemEnd + 1 : itemEnd;
+  }
+  return -1;
+}
+
+} // namespace wled

@@ -50,7 +50,7 @@ public:
     : enabled(enabled) , _name(name) {}
   
   void setup() override {
-    strip.addEffect(255, &mode_pov_image, _data_FX_MODE_POV_IMAGE);
+    wled::Effects::addEffect(_data_FX_MODE_POV_IMAGE, &mode_pov_image);
     //initDone removed (unused)
   }
 

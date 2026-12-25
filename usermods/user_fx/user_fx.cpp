@@ -1622,24 +1622,24 @@ class UserFxUsermod : public Usermod {
  private:
  public:
   void setup() override {
-    strip.addEffect(255, &mode_diffusionfire, _data_FX_MODE_DIFFUSIONFIRE);
-    strip.addEffect(255, &mode_spinning_wheel, _data_FX_MODE_SPINNINGWHEEL);
-    strip.addEffect(255, &mode_2D_lavalamp, _data_FX_MODE_2D_LAVALAMP);
-    strip.addEffect(255, &mode_2D_magma, _data_FX_MODE_2D_MAGMA);
-    strip.addEffect(255, &mode_ants, _data_FX_MODE_ANTS);
-    strip.addEffect(255, &mode_2D_perlinscape, _data_FX_MODE_2D_PERLINSCAPE);
-    strip.addEffect(255, &mode_dissolveplus, _data_FX_MODE_DISSOLVEPLUS);
-    strip.addEffect(255, &mode_2D_jackolantern, _data_FX_MODE_2D_JACKOLANTERN);
+    wled::Effects::addEffect(_data_FX_MODE_DIFFUSIONFIRE, &mode_diffusionfire);
+    wled::Effects::addEffect(_data_FX_MODE_SPINNINGWHEEL, &mode_spinning_wheel);
+    wled::Effects::addEffect(_data_FX_MODE_2D_LAVALAMP, &mode_2D_lavalamp);
+    wled::Effects::addEffect(_data_FX_MODE_2D_MAGMA, &mode_2D_magma);
+    wled::Effects::addEffect(_data_FX_MODE_ANTS, &mode_ants);
+    wled::Effects::addEffect(_data_FX_MODE_2D_PERLINSCAPE, &mode_2D_perlinscape);
+    wled::Effects::addEffect(_data_FX_MODE_DISSOLVEPLUS, &mode_dissolveplus);
+    wled::Effects::addEffect(_data_FX_MODE_2D_JACKOLANTERN, &mode_2D_jackolantern);
 
     ////////////////////////////////////////
     //  add your effect function(s) here  //
     ////////////////////////////////////////
 
-    // use id=255 for all custom user FX (the final id is assigned when adding the effect)
+    // the effect's index is assigned when adding the effect
 
-    // strip.addEffect(255, &mode_your_effect, _data_FX_MODE_YOUR_EFFECT);
-    // strip.addEffect(255, &mode_your_effect2, _data_FX_MODE_YOUR_EFFECT2);
-    // strip.addEffect(255, &mode_your_effect3, _data_FX_MODE_YOUR_EFFECT3);
+    // Effects::addEffect(_data_FX_MODE_YOUR_EFFECT, &mode_your_effect);
+    // Effects::addEffect(_data_FX_MODE_YOUR_EFFECT2, &mode_your_effect2);
+    // Effects::addEffect(_data_FX_MODE_YOUR_EFFECT3, &mode_your_effect3);
   }
 
 

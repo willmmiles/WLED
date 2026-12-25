@@ -216,7 +216,7 @@ class FourLineDisplayUsermod : public Usermod {
   
       //Display the current effect or palette (desiredEntry)
       // on the appropriate line (row).
-      void showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row);
+      void showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row);  // qstring: JSON_palette_names, or nullptr for an effect
   
       /**
        * If there screen is off or in clock is displayed,

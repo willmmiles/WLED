@@ -719,32 +719,31 @@ Segment &Segment::setOption(uint8_t n, bool val) {
 }
 
 Segment &Segment::setMode(uint8_t fx, bool loadDefaults) {
-  // skip reserved
-  while (fx < strip.getModeCount() && strncmp_P("RSVD", strip.getModeData(fx), 4) == 0) fx++;
-  if (fx >= strip.getModeCount()) fx = 0; // set solid mode
-  // if we have a valid mode & is not reserved
+  const wled::Effect *effect = wled::Effects::fromIndex(fx); // a missing core effect selects the next one
+  if (!effect) effect = wled::Effects::fromIndex(FX_MODE_STATIC); // set solid mode
+  fx = wled::Effects::indexOf(effect);
   if (fx != mode) {
     startTransition(strip.getTransition(), TRANSITION_KIND_EFFECT); // set effect transitions (always needs a segment copy for blending)
     mode = fx;
     int sOpt;
     // load default values from effect string
     if (loadDefaults) {
-      sOpt = extractModeDefaults(fx, "sx");  speed     = (sOpt >= 0) ? sOpt : DEFAULT_SPEED;
-      sOpt = extractModeDefaults(fx, "ix");  intensity = (sOpt >= 0) ? sOpt : DEFAULT_INTENSITY;
-      sOpt = extractModeDefaults(fx, "c1");  custom1   = (sOpt >= 0) ? sOpt : DEFAULT_C1;
-      sOpt = extractModeDefaults(fx, "c2");  custom2   = (sOpt >= 0) ? sOpt : DEFAULT_C2;
-      sOpt = extractModeDefaults(fx, "c3");  custom3   = (sOpt >= 0) ? sOpt : DEFAULT_C3;
-      sOpt = extractModeDefaults(fx, "o1");  check1    = (sOpt >= 0) ? (bool)sOpt : false;
-      sOpt = extractModeDefaults(fx, "o2");  check2    = (sOpt >= 0) ? (bool)sOpt : false;
-      sOpt = extractModeDefaults(fx, "o3");  check3    = (sOpt >= 0) ? (bool)sOpt : false;
-      sOpt = extractModeDefaults(fx, "m12"); if (sOpt >= 0) map1D2D   = constrain(sOpt, 0, 7); else map1D2D = M12_Pixels;  // reset mapping if not defined (2D FX may not work)
-      sOpt = extractModeDefaults(fx, "si");  if (sOpt >= 0) soundSim  = constrain(sOpt, 0, 3);
-      sOpt = extractModeDefaults(fx, "rev"); if (sOpt >= 0) reverse   = (bool)sOpt;
-      sOpt = extractModeDefaults(fx, "mi");  if (sOpt >= 0) mirror    = (bool)sOpt; // NOTE: setting this option is a risky business
-      sOpt = extractModeDefaults(fx, "rY");  if (sOpt >= 0) reverse_y = (bool)sOpt;
-      sOpt = extractModeDefaults(fx, "mY");  if (sOpt >= 0) mirror_y  = (bool)sOpt; // NOTE: setting this option is a risky business
+      sOpt = effect->defaultValue("sx");  speed     = (sOpt >= 0) ? sOpt : DEFAULT_SPEED;
+      sOpt = effect->defaultValue("ix");  intensity = (sOpt >= 0) ? sOpt : DEFAULT_INTENSITY;
+      sOpt = effect->defaultValue("c1");  custom1   = (sOpt >= 0) ? sOpt : DEFAULT_C1;
+      sOpt = effect->defaultValue("c2");  custom2   = (sOpt >= 0) ? sOpt : DEFAULT_C2;
+      sOpt = effect->defaultValue("c3");  custom3   = (sOpt >= 0) ? sOpt : DEFAULT_C3;
+      sOpt = effect->defaultValue("o1");  check1    = (sOpt >= 0) ? (bool)sOpt : false;
+      sOpt = effect->defaultValue("o2");  check2    = (sOpt >= 0) ? (bool)sOpt : false;
+      sOpt = effect->defaultValue("o3");  check3    = (sOpt >= 0) ? (bool)sOpt : false;
+      sOpt = effect->defaultValue("m12"); if (sOpt >= 0) map1D2D   = constrain(sOpt, 0, 7); else map1D2D = M12_Pixels;  // reset mapping if not defined (2D FX may not work)
+      sOpt = effect->defaultValue("si");  if (sOpt >= 0) soundSim  = constrain(sOpt, 0, 3);
+      sOpt = effect->defaultValue("rev"); if (sOpt >= 0) reverse   = (bool)sOpt;
+      sOpt = effect->defaultValue("mi");  if (sOpt >= 0) mirror    = (bool)sOpt; // NOTE: setting this option is a risky business
+      sOpt = effect->defaultValue("rY");  if (sOpt >= 0) reverse_y = (bool)sOpt;
+      sOpt = effect->defaultValue("mY");  if (sOpt >= 0) mirror_y  = (bool)sOpt; // NOTE: setting this option is a risky business
     }
-    sOpt = extractModeDefaults(fx, "pal"); // always extract 'pal' to set _default_palette
+    sOpt = effect->defaultValue("pal"); // always extract 'pal' to set _default_palette
     if (sOpt >= 0 && loadDefaults) setPalette(sOpt);
     if (sOpt <= 0) sOpt = 6; // partycolors if zero or not set
     _default_palette = sOpt; // _default_palette is loaded into pal0 in loadPalette() (if selected)
@@ -1460,7 +1459,8 @@ void WS2812FX::service() {
         seg.beginDraw(prog);                // set up parameters for get/setPixelColor() (will also blend colors and palette)
         _currentSegment = &seg;             // set current segment for effect functions (SEGMENT & SEGENV)
         // workaround for on/off transition to respect blending style
-        getModeFn(seg.mode)();              // run new/current mode (needed for bri workaround)
+        const wled::Effect *effect = wled::Effects::fromIndex(seg.mode);
+        (effect ? effect : &wled::Effects::coreEffects[FX_MODE_STATIC])->fcn(); // run new/current mode (needed for bri workaround); Solid if mode is invalid
         seg.call++;
         // if segment is in transition and no old segment exists we don't need to run the old mode
         // (blendSegments() takes care of On/Off transitions and clipping)
@@ -1472,7 +1472,8 @@ void WS2812FX::service() {
           segO->beginDraw(prog);            // set up palette & colors (also sets draw dimensions), parent segment has transition progress
           _currentSegment = segO;           // set current segment
           // workaround for on/off transition to respect blending style
-          getModeFn(segO->mode)();          // run old mode (needed for bri workaround; semaphore!!)
+          const wled::Effect *oldEffect = wled::Effects::fromIndex(segO->mode);
+          (oldEffect ? oldEffect : &wled::Effects::coreEffects[FX_MODE_STATIC])->fcn(); // run old mode (needed for bri workaround; semaphore!!)
           segO->call++;                     // increment old mode run counter
           Segment::modeBlend(false);        // unset flag
         }
@@ -2324,7 +2325,7 @@ void WS2812FX::printSize() {
   for (const Segment &seg : _segments) size += seg.getSize();
   DEBUG_PRINTF_P("Segments: %d -> %u/%dB\n", _segments.size(), size, Segment::getUsedSegmentData());
   for (const Segment &seg : _segments) DEBUG_PRINTF_P("  Seg: %d,%d [A=%d, 2D=%d, RGB=%d, W=%d, CCT=%d]\n", seg.width(), seg.height(), seg.isActive(), seg.is2D(), seg.hasRGB(), seg.hasWhite(), seg.isCCT());
-  DEBUG_PRINTF_P("Effects: %u builtin (PROGMEM), %u custom (%uB)\n", (unsigned)MODE_COUNT, (unsigned)_customModes.size(), (unsigned)(_customModes.capacity()*sizeof(CustomMode)));
+  DEBUG_PRINTF_P("Effects: %u builtin (PROGMEM), highest index %u\n", (unsigned)MODE_COUNT, (unsigned)wled::Effects::getHighestIndex());
   DEBUG_PRINTF_P("Map: %d*%d=%uB\n", sizeof(uint16_t), (int)customMappingSize, customMappingSize*sizeof(uint16_t));
 }
 #endif
@@ -2482,7 +2483,6 @@ bool WS2812FX::deserializeMap(unsigned n) {
 }
 
 
-const char JSON_mode_names[] PROGMEM = R"=====(["FX names moved"])=====";
 const char JSON_palette_names[] PROGMEM = R"=====([
 "Default","* Random Cycle","* Color 1","* Colors 1&2","* Color Gradient","* Colors Only","Party","Cloud","Lava","Ocean",
 "Forest","Rainbow","Rainbow Bands","Sunset","Rivendell","Breeze","Red & Blue","Yellowout","Analogous","Splash",

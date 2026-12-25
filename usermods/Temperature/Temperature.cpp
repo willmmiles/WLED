@@ -137,7 +137,7 @@ void UsermodTemperature::setup() {
       }
       temperaturePin = -1;  // allocation failed
     }
-    if (sensorFound && !initDone) strip.addEffect(255, &mode_temperature, _data_fx);
+    if (sensorFound && !initDone) wled::Effects::addEffect(_data_fx, &mode_temperature);
   }
   lastMeasurement = millis() - readingInterval + 10000;
   initDone = true;

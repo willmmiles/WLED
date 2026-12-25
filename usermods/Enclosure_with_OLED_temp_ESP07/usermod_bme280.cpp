@@ -196,7 +196,9 @@ void userLoop() {
   // Third row with mode name
   u8x8.setCursor(2, 2);
   char lineBuffer[17];
-  extractModeName(knownMode, JSON_mode_names, lineBuffer, 16);
+  const wled::Effect *effect = wled::Effects::fromIndex(knownMode);
+  std::string_view effectName = effect ? effect->name() : std::string_view();
+  snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)effectName.size(), effectName.data());
   u8x8.print(lineBuffer);
 
   // Fourth row with palette name
