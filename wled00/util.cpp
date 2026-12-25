@@ -377,7 +377,7 @@ void releaseJSONBufferLock()
 
 
 // extracts a palette name from a names serialized string (effect names: see Effect::name())
-// caller must provide large enough buffer for name (including SR extensions)! maxLen is (buffersize - 1)
+// caller must provide a buffer of at least maxLen + 1 bytes
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen)
 {
   if (!src) { dest[0] = '\0'; return 0; }
