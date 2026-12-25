@@ -288,7 +288,8 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   // "ef" selects an effect (by name, or an effect expression); "fx" is the deprecated equivalent (an index, or the same
   // forms as "ef"). If a request has both and they disagree, the one that changes the effect wins: a client that
   // changed "fx" and sent back the "ef" it read changes the effect; otherwise (e.g. restoring state saved on another
-  // build, whose "fx" index may be stale) "ef" wins. Clients that know "ef" should send only "ef".
+  // build, whose "fx" index may be stale) "ef" wins. This is decided for each segment, against its own effect.
+  // Clients that know "ef" should send only "ef".
   wled::EffectChange efChange = elem["ef"].as<wled::EffectChange>();
   wled::EffectChange fxChange = elem["fx"].as<wled::EffectChange>();
   if (!efChange.isNone() || !fxChange.isNone()) {
