@@ -477,3 +477,9 @@ Reviews (agent, CodeRabbit) of this change are deferred to the end, at the user'
 | 3 | python-wled parses preset segments (`Preset.segments`, `effect_id` alias `"fx"`, default 0): presets written by this version show effect 0 there (display only; presets are applied by id) | Release-note item added to the design notes. |
 | 4 | python-wled's `"fx"` field is typed `int | str`; the precise statement is that it maps effects by integer index | Design notes reworded. |
 | 5 | Comments fine | — |
+
+### Decision on agent finding 1 (restore onto the same effect)
+
+User decision: keep "changed argument wins" for live API requests, make **presets always privilege `"ef"`** (saving already omits `"fx"`; loading now ignores the precedence rule and lets `"ef"` win), and accept that automations sending both keys may see the wrong usermod effect after a firmware update that moved its index (documented: send only `"ef"`). Checked first that nothing in `state` can disambiguate a stored state from an echo (no build identity or timestamp in `/json/state`; build identity only in `info`).
+
+Implemented: fixup (json.cpp: `!presetId` guard on the precedence rule) and `amend!` of commit 8's message. Test: a presets.json uploaded with `{"ef":"Blink","fx":5}` for preset 248, loaded while the segment shows Blink, stays on Blink (the same pair via the live API selects 5, the documented edge case). All stages pass on both boards.
