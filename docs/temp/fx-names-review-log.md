@@ -403,3 +403,44 @@ user_fx (8), PS_Comet, pov_display, usermod_v2_animartrix (51) move from `Effect
 - Test (`esp32dev_umfx`: bench + user_fx + PS_Comet, ESP32): all 9 effects listed at 256–264, before the test usermod's (265–267); "Diffusion Fire", "PS Comet", "Ants", "Lava Lamp" select by name and render, no reboot. Observed: the linker places one file's entries in reverse declaration order, so the generated comment says the indices "follow link order".
 
 Agent review of commit 11: no findings (declaration order, no `#if` guards, nothing conditional moved, README accurate).
+
+## Final checks (whole series)
+
+### CodeRabbit
+
+- Commit 8 (base 065e02a84, head ba42241d9): 3 findings. pixelforge keeps the name in `dataset.fx` and the deserializer accepts names in object and array segment requests (both refuted: code and tests); "preserve the numeric `fx`" — the breaking change is the deliberate purpose of commit 8, documented in the message and release notes.
+- Commit 9 (base b712784e9, head 307a84fa9): 1 finding, valid: storing a runtime index in a byte doesn't always select Solid (257 → 1, an unrelated effect). Deprecation text corrected (1bd377013).
+- Commit 10 (base 307a84fa9, head 0f4aa299d): 1 finding, valid: `REGISTER_EFFECT(x, fcn, nullptr)` compiled. Now a compile-time `static_assert` (b4a71f32e, verified to fire; no `-Waddress` warnings for valid registrations).
+- Whole series without design notes (base 8122976c6): 3 findings. An explicit `null` in the object form is treated like a missing key (kept: consistent with `"fx":null` meaning no change); "does the state serialize names" and "pixels_dice_tray null entries" (both refuted, as before).
+
+### Agent review of the whole series
+
+Stale comments from intermediate commits (FX.h list header and iterator, FX.cpp table, `coreIndex()` naming DMX) fixed (daaf31349, 4d0fe3a88); `DEFAULT_MODE` back in the compatibility shim (09acec9f4); `isRegistrable()` marked internal. For the PR description: total flash/RAM cost (below), the generic global names `Effect` / `Effects`, and the expected "split this PR" discussion (commits 1–7 are non-breaking; 8 is the wire break; 9–11 are optional/independent).
+
+Out of scope, flagged: the usermods dynarray (`um_manager.cpp`) iterates `DYNARRAY_BEGIN(usermods)` the same way that broke in commit 10's debug check; a fix belongs in dynarray.h.
+
+### Fold test and bisect builds
+
+The fold was tested in a throwaway worktree (`/workspaces/WLED-fx-names-sq`, branch `fx-names-sqtest`). Some code fixups also carry review-log changes (55607b53c), so drop `docs/temp` from every commit first, then autosquash, dropping the commits that became empty but keeping the empty `amend!` commits (`fixup -C` lines), which carry the reworded messages:
+
+```sh
+git filter-branch -f --index-filter 'git rm -r --cached -q --ignore-unmatch docs/temp' 8122976c6..HEAD
+GIT_SEQUENCE_EDITOR=<drop_empty_picks.sh> GIT_EDITOR=: git rebase -i --autosquash --keep-empty 8122976c6
+```
+
+(`drop_empty_picks.sh`: comment out `pick`/`fixup` lines of empty commits, keep `fixup -C` lines; copy in `/tmp/claude-1000/s/012856679724/scratchpad/drop_empty_picks.sh`.) Result: 11 commits, code identical to the branch tip, amended messages present, no leftover `fixup!`/`amend!` markers. Every one of the 11 folded commits builds for `esp32dev` and `nodemcuv2_160` (bisectable). The last three comment fixups (daaf31349, 09acec9f4, 4d0fe3a88) came after the fold test; they change comments and add one macro.
+
+### Size (plain release envs, no test usermods)
+
+| Build | Base (8122976c6) | Series | Δ |
+|---|---|---|---|
+| esp32dev flash | 1,330,171 | 1,334,183 | +4,012 |
+| esp32dev RAM | 85,232 | 85,248 | +16 |
+| nodemcuv2_160 flash | 912,237 | 917,801 | +5,564 |
+| nodemcuv2_160 RAM | 45,072 | 45,116 | +44 |
+
+Other RAM effects: `Segment` +4 bytes each; usermod effects registered with `REGISTER_EFFECT` use no RAM (61 in-tree effects moved; about 16 bytes each before).
+
+### Final run
+
+Both boards on the series tip: `test_fx_names.py <ip> 10` (all stages), `test_fx_names_ui.js <ip> 8`, UDP sync — all pass.
