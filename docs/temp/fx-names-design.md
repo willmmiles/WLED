@@ -97,6 +97,50 @@ Every `"fx"`-style input (JSON `"fx"`, HTTP `FX=`, IR and remote custom commands
 - parsing and applying are separate; `getVal()` no longer handles effects
 - the legacy-grammar part of the parser, `parseLegacy()`, also defines the naming rule
 
+### `parseLegacy()` spec
+
+`std::optional<EffectChange> parseLegacy(std::string_view str)`: recognizes the legacy string grammar for `"fx"`. It is pure syntax: no lookups, no knowledge of which effects exist, no current-effect state. Name lookup runs before it; if neither matches, the input selects Solid.
+
+Grammar (whole string must match; no whitespace, no sign other than shown, no trailing characters):
+
+```
+legacy  := "r"                        random over all effects
+         | step                       relative to the segment's current effect
+         | num                        absolute ordinal
+         | num "~" num "r"            random within [X, Y]
+         | num "~" num step           step within [X, Y]
+step    := ["w"] "~" ["-"] [num]
+num     := digit { digit }            decimal, full ordinal width; overflow -> no match
+```
+
+Meaning, applied to `current` by `EffectChange::apply()` over **existing** effects in ordinal order:
+
+| Form | Result |
+|---|---|
+| `r` | uniformly random existing effect |
+| `~` / `~-` (also `w~` / `w~-`) | next / previous effect, wrapping at the ends |
+| `~N` / `~-N` | N effects forward / back, stopping at the first / last effect |
+| `w~N` / `w~-N` | as `~N` / `~-N`, but if already at the end in that direction, jump to the other end |
+| `~0`, `~-0` | no change |
+| `N` | ordinal N (same rule as a JSON number; see below) |
+| `X~Yr` | uniformly random existing effect with ordinal in [X, Y], **inclusive** |
+| `X~Y` + step | the step, confined to [X, Y]: `~` and `~-` wrap within it; `~N` stops at its ends. If `current` is outside the range, `~` gives the first effect in it, `~-` the last |
+| X > Y, or no existing effect in [X, Y] | no change |
+
+Changes from today's `parseNumber()`/`getVal()`, all to undocumented or buggy behaviour:
+
+- Any other string starting with `r` (`"random"`, `"r5"`) is no longer random. Not a match, so Solid.
+- Any other string that `atoi()` happened to accept (`"5abc"`, `" 5"`, `"1~5"` with one tilde, which today gives 1) is no longer a number. Not a match, so Solid. Exception: such a string can now be a name.
+- `X~Yr` includes Y. The docs already say so ([json-api.md:140](https://github.com/wled/WLED-Docs/blob/main/docs/interfaces/json-api.md), "between presets 4 and 10 (inclusive)"), but `hw_random8(lo, hi)` returns `lo..hi-1`. Only `"fx"` changes here; `ps` and `pal` keep `getVal()` and its bug.
+- `~-0` means no change; today it steps back by one (`atoi("-0") == 0` and `str[1] == '-'`).
+- Stepping skips gaps in both directions, and `~` from the last effect wraps to the first (today it lands on `getModeCount()` and `setMode()` turns that into Solid, which only works because Solid is ordinal 0).
+- `X~Y` + step with X > Y does nothing; today it gives X, or garbage for `r` (unsigned underflow in `hw_random8`).
+- No 12-character limit; the grammar bounds the input.
+
+Naming rule: a name is reserved exactly when `parseLegacy(name)` returns a value. Only whole-string matches are reserved: `r`, `12`, `~12` and `4~10r` are not valid names, while `~Cool`, `5~Cool`, `r2d2` and `random` are.
+
+Ordinal rule for `N` and JSON numbers: an ordinal in a gap selects the next existing effect; beyond the highest ordinal selects Solid. This matches today's `setMode()` ([FX_fcn.cpp:723-724](../../wled00/FX_fcn.cpp#L723-L724)). `EffectRef`'s implicit construction from an ordinal should use the same rule, so that `effectCurrent = n` in old code behaves as today (see open questions).
+
 ## JSON converters
 
 ArduinoJson 6.18.1 (bundled) supports custom converters (`convertToJson`, `convertFromJson`, `canConvertFromJson`).
@@ -160,5 +204,6 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 
 ## Open questions
 
+- `EffectRef(ordinal)` for a missing ordinal: "next existing, Solid beyond the end" (matches `setMode()` and the JSON rule), or plain Solid as written above? Recommended: the `setMode()` rule everywhere.
 - Compile-time check of core names: how feasible is it (commit 5)? Can `parseLegacy()` be `constexpr` over `std::string_view`?
 - Name lookup order between static usermod effects and runtime effects, if both can override.
