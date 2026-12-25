@@ -1229,6 +1229,16 @@ class WS2812FX {
     uint8_t getLastActiveSegmentId() const;
     uint8_t getActiveSegsLightCapabilities(bool selectedOnly = false) const;
 
+    // Compatibility with code written for the effect list API before Effect/EffectRef (deprecated; see Effects)
+    [[deprecated("use Effects::getHighestIndex() + 1; the count can exceed 255")]]
+    uint16_t getModeCount() const { return wled::Effects::getHighestIndex() + 1; }
+    [[deprecated("use Effects::fromIndex() and Effect::data")]]
+    const char *getModeData(unsigned id = 0) const;  // "RSVD" for an unused index
+    [[deprecated("use Effects::fromIndex()")]]
+    const char **getModeDataSrc();  // data of every index up to the highest one
+    [[deprecated("use Effects::addEffect(); the returned index can exceed 255 (EFFECT_INDEX_NONE on failure)")]]
+    wled::EffectIndex addEffect(uint8_t id, wled::effect_function fcn, const char *data);  // id is ignored: indices are assigned
+
     inline uint8_t getBrightness() const    { return _brightness16 >> 8; } // returns current strip brightness
     inline uint16_t getBrightness16() const { return _brightness16; }
     inline static constexpr unsigned getMaxSegments() { return MAX_NUM_SEGMENTS; }  // returns maximum number of supported segments (fixed value)
@@ -1350,5 +1360,6 @@ class WS2812FX {
 };
 
 extern const char JSON_palette_names[];
+[[deprecated("use Effect::name()")]] extern const char JSON_mode_names[];  // compatibility: selects effect names in extractModeName()
 
 #endif

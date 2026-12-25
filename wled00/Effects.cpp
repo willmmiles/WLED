@@ -359,3 +359,52 @@ namespace {
 }
 
 } // namespace wled
+
+
+/*
+ * Compatibility with code written for the effect list API before Effect and EffectRef (deprecated; see FX.h)
+ */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+
+const char JSON_mode_names[] PROGMEM = "[]";  // only its address is used: it selects effect names in extractModeName()
+
+static const char _data_RESERVED[] PROGMEM = "RSVD";
+
+// The effect at exactly this index (no index rule), or nullptr
+static const wled::Effect* effectAtIndex(wled::EffectIndex index) {
+  const wled::Effect* effect = wled::Effects::fromIndex(index);
+  return (effect && wled::Effects::indexOf(effect) == index) ? effect : nullptr;
+}
+
+const char* WS2812FX::getModeData(unsigned id) const {
+  const wled::Effect* effect = (id <= UINT16_MAX) ? effectAtIndex(id) : nullptr;
+  return effect ? effect->data : _data_RESERVED;
+}
+
+const char** WS2812FX::getModeDataSrc() {
+  static std::vector<const char*> modeData;  // rebuilt on each call: effects may have been added since
+  modeData.resize(wled::Effects::getHighestIndex() + 1);
+  for (size_t index = 0; index < modeData.size(); index++) modeData[index] = getModeData(index);
+  return modeData.data();
+}
+
+wled::EffectIndex WS2812FX::addEffect(uint8_t, wled::effect_function fcn, const char* data) {
+  const wled::Effect* effect = wled::Effects::addEffect(data, fcn);
+  return effect ? wled::Effects::indexOf(effect) : wled::EFFECT_INDEX_NONE;
+}
+
+uint8_t extractModeSlider(wled::EffectRef effect, uint8_t slider, char* dest, uint8_t maxLen, uint8_t* var) {
+  std::string_view label = effect->sliderLabel(slider);
+  if (var && label.data()[label.size()] == '=') *var = atoi(label.data() + label.size() + 1);  // a "label=default" value
+  if (label == "!") label = wled::Effects::standardSliderLabel(slider);
+  size_t length = std::min(label.size(), (size_t)maxLen - 1);
+  snprintf_P(dest, maxLen, PSTR("%.*s"), (int)length, label.data());
+  return length;
+}
+
+int16_t extractModeDefaults(wled::EffectRef effect, const char* segVar) {
+  return effect->defaultValue(segVar ? segVar : "");
+}
+
+#pragma GCC diagnostic pop
