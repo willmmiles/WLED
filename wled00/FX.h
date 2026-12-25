@@ -1244,7 +1244,8 @@ class WS2812FX {
     uint8_t getLastActiveSegmentId() const;
     uint8_t getActiveSegsLightCapabilities(bool selectedOnly = false) const;
 
-    // Compatibility with code written for the effect list API before Effect/EffectRef (deprecated; see Effects)
+    // Compatibility with code written for the effect list API before Effect/EffectRef (deprecated; see Effects;
+    // DEFAULT_MODE is defined below the class)
     [[deprecated("use Effects::getHighestIndex() + 1; the count can exceed 255")]]
     uint16_t getModeCount() const { return wled::Effects::getHighestIndex() + 1; }
     [[deprecated("use Effects::fromIndex() and Effect::data")]]
@@ -1378,5 +1379,6 @@ class WS2812FX {
 
 extern const char JSON_palette_names[];
 [[deprecated("use Effect::name()")]] extern const char JSON_mode_names[];  // compatibility: selects effect names in extractModeName()
+#define DEFAULT_MODE 0  // compatibility (deprecated): the index of Solid; a default-constructed EffectRef is Solid
 
 #endif
