@@ -234,7 +234,7 @@ static bool parseIndex(std::string_view& str, EffectIndex& value) {
   return true;
 }
 
-// Parses a whole step: ["w"] "~" ["-"] [number]; sets steps and mode
+// Parses a whole step: ["w"] "~" ["-"] [number] into steps (signed), wrapAtEnd ("w" prefix) and single (no number)
 static bool parseStep(std::string_view str, int& steps, bool& wrapAtEnd, bool& single) {
   wrapAtEnd = false;
   if (!str.empty() && str[0] == 'w') { wrapAtEnd = true; str.remove_prefix(1); }
@@ -310,8 +310,8 @@ EffectRef EffectChange::apply(EffectRef current) const {
   } else if (_stepMode == StepMode::WrapAtEnd && _steps < 0 && position == 0) {
     target = count - 1;
   } else {
-    long reached = (long)position + _steps;  // Stop (and WrapAtEnd away from the ends): stop at the first / last effect
-    target = (reached < 0) ? 0 : (reached >= count ? count - 1 : (int)reached);
+    int reached = position + _steps;  // Stop (and WrapAtEnd away from the ends): stop at the first / last effect
+    target = (reached < 0) ? 0 : (reached >= count ? count - 1 : reached);
   }
   for (auto effect = Effects::all().begin(), end = Effects::all().end(); effect != end; ++effect) {
     if (isCandidate(effect.index()) && target-- == 0) return *effect;
@@ -324,6 +324,8 @@ void convertFromJson(JsonVariantConst src, EffectChange& dst) {
     JsonInteger number = src.as<JsonInteger>();
     if (number >= 0) dst = EffectChange::absolute(number > UINT16_MAX ? EFFECT_INDEX_NONE : number);  // too large: no such effect (Solid)
     else dst = EffectChange();  // negative: no change (e.g. {"fx":-1})
+  } else if (src.is<JsonUInt>()) {
+    dst = EffectChange::absolute(EFFECT_INDEX_NONE);  // beyond JsonInteger: no such effect (Solid)
   } else if (src.is<const char*>()) {
     const char* str = src.as<const char*>();
     dst = EffectChange::fromString(std::string_view(str, strlen(str)));
@@ -333,7 +335,7 @@ void convertFromJson(JsonVariantConst src, EffectChange& dst) {
 }
 
 bool canConvertFromJson(JsonVariantConst src, const EffectChange&) {
-  return src.is<JsonInteger>() || src.is<const char*>();
+  return src.is<JsonInteger>() || src.is<JsonUInt>() || src.is<const char*>();
 }
 
 
