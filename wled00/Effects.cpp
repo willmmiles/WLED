@@ -221,6 +221,7 @@ int operator-(EffectRef a, EffectRef b) {
 
 EffectChange EffectChange::fromString(std::string_view str) {
   if (str.empty()) return EffectChange();
+  if (const Effect* effect = Effects::find(str)) return absolute(Effects::indexOf(effect));
   return fromExpression(str).value_or(absolute(FX_MODE_STATIC));
 }
 
@@ -272,13 +273,43 @@ void convertFromJson(JsonVariantConst src, EffectChange& dst) {
   } else if (src.is<const char*>()) {
     const char* str = src.as<const char*>();
     dst = EffectChange::fromString(std::string_view(str, strlen(str)));
+  } else if (src.is<JsonArrayConst>()) {
+    // one pass, reservoir sampling: each known name is kept with probability 1/(number of known names so far)
+    const Effect* chosen = nullptr;
+    unsigned known = 0;
+    for (JsonVariantConst item : src.as<JsonArrayConst>()) {
+      const char* name = item.is<const char*>() ? item.as<const char*>() : nullptr;
+      const Effect* candidate = name ? Effects::find(std::string_view(name, strlen(name))) : nullptr;
+      if (candidate && hw_random16(++known) == 0) chosen = candidate;
+    }
+    dst = EffectChange::absolute(chosen ? Effects::indexOf(chosen) : FX_MODE_STATIC);
+  } else if (src.is<JsonObjectConst>()) {
+    JsonObjectConst range = src.as<JsonObjectConst>();
+    auto bound = [&range](const char* key, EffectIndex missing, EffectIndex& index) {  // false for an unknown name
+      JsonVariantConst value = range[key];
+      if (value.isNull()) { index = missing; return true; }
+      const char* name = value.as<const char*>();
+      const Effect* effect = name ? Effects::find(std::string_view(name, strlen(name))) : nullptr;
+      if (effect) index = Effects::indexOf(effect);
+      return effect != nullptr;
+    };
+    std::string_view pick = range["pick"] | "r";
+    EffectIndex first, last;
+    if (!bound("from", 0, first) || !bound("to", Effects::getHighestIndex(), last) || (pick != "r" && pick != "~" && pick != "~-")) {
+      dst = EffectChange::absolute(FX_MODE_STATIC);  // unknown name or pick
+      return;
+    }
+    dst = (pick == "r") ? EffectChange::random() : *EffectChange::fromExpression(pick);
+    dst._inRange = true;
+    dst._first = first;
+    dst._last = last;
   } else {
     dst = EffectChange();
   }
 }
 
 bool canConvertFromJson(JsonVariantConst src, const EffectChange&) {
-  return src.is<JsonInteger>() || src.is<JsonUInt>() || src.is<const char*>();
+  return src.is<JsonInteger>() || src.is<JsonUInt>() || src.is<const char*>() || src.is<JsonArrayConst>() || src.is<JsonObjectConst>();
 }
 
 

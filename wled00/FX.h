@@ -524,7 +524,8 @@ inline bool convertToJson(const EffectRef &effect, JsonVariant dst) { return dst
 //   X~Yr         a random effect with index X..Y
 //   X~Y<step>    one of the steps above, confined to the effects with index X..Y; from outside that range,
 //                stepping forward gives its first effect, backward its last
-// Steps and random selection only consider existing effects, in index order.
+// Steps and random selection only consider existing effects, in index order. An effect name takes precedence
+// over an expression (fromString()); names that are expressions cannot be registered.
 class EffectChange {
   enum class Kind : uint8_t { None, Absolute, Step, Random };
   enum class StepMode : uint8_t { Cycle, Stop, WrapAtEnd };  // ~ (wraps), ~N (stops at the ends), w~N (jumps at the ends)
@@ -539,12 +540,13 @@ class EffectChange {
   static constexpr EffectChange absolute(EffectIndex index);  // the effect at an index (index rule)
   static constexpr EffectChange random();                     // a random effect
   static constexpr std::optional<EffectChange> fromExpression(std::string_view str);  // an effect expression; nullopt if str is not one
-  static EffectChange fromString(std::string_view str);   // any string input: "" is no change, an expression, else Solid
+  static EffectChange fromString(std::string_view str);   // any string input: "" is no change, then an effect name, then an expression, else Solid
   bool isNone() const { return _kind == Kind::None; }
   EffectRef apply(EffectRef current) const;               // the effect this change selects for a segment showing current
  private:
   static constexpr bool parseIndex(std::string_view &str, EffectIndex &value);
   static constexpr bool parseStep(std::string_view str, int &steps, bool &wrapAtEnd, bool &single);
+  friend void convertFromJson(JsonVariantConst src, EffectChange &dst);
 };
 
 // constexpr so that core effect names can be checked against the naming rule at compile time (FX.cpp)
@@ -618,8 +620,14 @@ constexpr std::optional<EffectChange> EffectChange::fromExpression(std::string_v
   return change;
 }
 
-// JSON input: a non-negative number selects by index, a string goes through EffectChange::fromString();
-// anything else (missing, null, negative, float, bool) is no change
+// JSON input:
+//   number >= 0                     the effect at that index
+//   string                          EffectChange::fromString(): an effect name, else an effect expression, else Solid
+//   ["name", ...]                    a random effect among the named ones (unknown names are skipped; none known: Solid)
+//   {"from":name,"to":name,"pick":p}  within the effects from..to (a missing end: the first / last effect), p is
+//                                   "r" (random, the default), "~" (next) or "~-" (previous), wrapping within the range;
+//                                   an unknown name or pick selects Solid, from after to changes nothing
+//   anything else (missing, null, negative, float, bool) is no change
 void convertFromJson(JsonVariantConst src, EffectChange &dst);
 bool canConvertFromJson(JsonVariantConst src, const EffectChange &);
 
