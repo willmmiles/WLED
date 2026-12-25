@@ -378,9 +378,9 @@ namespace wled {
 
 // Effect list
 // An effect is identified by its name. Its index is its position in the effect list: core effects
-// (0..MODE_COUNT-1, at most 254) keep their index across builds; 255 is reserved; effects added at runtime
-// start at 256 and are only valid within one firmware build. Numeric interfaces carry the index; everything
-// else should hold a pointer to the effect (EffectRef).
+// (0..MODE_COUNT-1, at most 254) keep their index across builds; 255 is reserved; usermod effects (REGISTER_EFFECT(),
+// then Effects::addEffect()) start at 256 and are only valid within one firmware build. Numeric interfaces carry
+// the index; everything else should hold a pointer to the effect (EffectRef).
 using EffectIndex = uint16_t;
 constexpr EffectIndex EFFECT_INDEX_NONE = 255;  // reserved: never names an effect
 static_assert(MODE_COUNT <= EFFECT_INDEX_NONE, "core effect indices must fit a byte below EFFECT_INDEX_NONE");
@@ -406,6 +406,8 @@ struct Effect {
 };
 
 namespace Effects {
+  constexpr bool isRegistrable(const char *data, effect_function fcn) { return data && fcn; }  // internal: REGISTER_EFFECT() precondition
+
   // The core effect table, indexed by FX_MODE_*: built at compile time, in flash; empty slots have no data
   struct CoreTable {
     Effect fx[MODE_COUNT];
@@ -422,10 +424,13 @@ namespace Effects {
   const Effect *addEffect(const Effect *effect);                   // adds a statically allocated effect; returns it, or nullptr on failure
   const Effect *addEffect(const char *data, effect_function fcn);  // adds an effect (data must stay valid); returns it, or nullptr on failure
   const char *standardSliderLabel(unsigned slider);                // label shown for a "!" slider
+#ifdef WLED_DEBUG
+  void reportInvalidStaticEffects();  // prints static usermod effects whose name breaks the naming rule (unchecked at compile time)
+#endif
 
   // Iterates the existing effects in index order: for (const Effect *effect : Effects::all())
   class Iterator {
-    size_t _position;  // core table position, then runtime list position after MODE_COUNT
+    size_t _position;  // core table position; after MODE_COUNT, the static usermod effects, then the runtime list
   public:
     explicit Iterator(size_t position);  // positions on the first existing effect at or after position
     const Effect *operator*() const;
@@ -439,6 +444,16 @@ namespace Effects {
   };
   inline Range all() { return Range{}; }
 }
+
+// Registers a usermod effect at compile time, in flash and without RAM (unlike wled::Effects::addEffect()).
+// Use at namespace scope (any namespace) in one .cpp file (not in a header: each file including it would register
+// the effect again), e.g. REGISTER_EFFECT(myEffect, &mode_my_effect, _data_FX_MODE_MY_EFFECT);
+// Static effects take indices from 256 in link order, before effects added at runtime. The entry is constexpr,
+// so an initializer that is not a compile-time constant is a build error (not a fault at boot).
+// The naming rule can't be checked at compile time across translation units: debug builds report bad names.
+#define REGISTER_EFFECT(member_name, fcn, data) \
+  static_assert(::wled::Effects::isRegistrable(data, fcn), "REGISTER_EFFECT needs effect data and a render function"); \
+  DYNARRAY_MEMBER(constexpr ::wled::Effect, effects, member_name, 00001) = ::wled::Effect(data, fcn)
 
 // A reference to an existing effect; never null.
 // Old code that holds an effect index keeps compiling where the meaning is preserved: assigning an index,
