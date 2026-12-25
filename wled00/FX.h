@@ -445,9 +445,9 @@ namespace Effects {
   inline Range all() { return Range{}; }
 }
 
-// Registers a usermod effect at compile time, in flash and without RAM (unlike Effects::addEffect()).
-// Use at namespace scope in one .cpp file (not in a header: each file including it would register the effect
-// again), e.g. REGISTER_EFFECT(myEffect, &mode_my_effect, _data_FX_MODE_MY_EFFECT);
+// Registers a usermod effect at compile time, in flash and without RAM (unlike wled::Effects::addEffect()).
+// Use at namespace scope (any namespace) in one .cpp file (not in a header: each file including it would register
+// the effect again), e.g. REGISTER_EFFECT(myEffect, &mode_my_effect, _data_FX_MODE_MY_EFFECT);
 // Static effects take indices from 256 in link order, before effects added at runtime. The entry is constexpr,
 // so an initializer that is not a compile-time constant is a build error (not a fault at boot).
 // The naming rule can't be checked at compile time across translation units: debug builds report bad names.
