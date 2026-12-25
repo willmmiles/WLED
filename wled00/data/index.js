@@ -1566,7 +1566,7 @@ function readState(s,command=false)
 	}
 
 	selectedPal = i.pal;
-	selectedFx = i.fx; // the effect name
+	selectedFx = i.ef; // the effect name
 	redrawPalPrev(); // if any color changed (random palette did at least)
 	updateUI();
 	return true;
@@ -2414,7 +2414,7 @@ function setFX(el = null)
 		gId("fx").lastElementChild.close();
 	}
 
-	var obj = {"seg": {"fx": ef, "fxdef": cfg.comp.fxdef}}; // select by name; fxdef sets effect parameters to default values
+	var obj = {"seg": {"ef": ef, "fxdef": cfg.comp.fxdef}}; // select by name; fxdef sets effect parameters to default values
 	requestJson(obj);
 }
 

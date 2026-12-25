@@ -285,10 +285,19 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  wled::EffectChange effectChange = elem["fx"].as<wled::EffectChange>();
-  if (!effectChange.isNone()) {
+  // "ef" selects an effect (by name, or an effect expression); "fx" is the deprecated equivalent (an index, or the same
+  // forms as "ef"). If a request has both and they disagree, the one that changes the effect wins: a client that
+  // changed "fx" and sent back the "ef" it read changes the effect; otherwise (e.g. restoring state saved on another
+  // build, whose "fx" index may be stale) "ef" wins. Clients that know "ef" should send only "ef".
+  wled::EffectChange efChange = elem["ef"].as<wled::EffectChange>();
+  wled::EffectChange fxChange = elem["fx"].as<wled::EffectChange>();
+  if (!efChange.isNone() || !fxChange.isNone()) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
-    wled::EffectRef effect = effectChange.apply(seg.mode);
+    wled::EffectRef effect = efChange.isNone() ? fxChange.apply(seg.mode) : efChange.apply(seg.mode);
+    if (!efChange.isNone() && !fxChange.isNone()) {
+      wled::EffectRef fxEffect = fxChange.apply(seg.mode);
+      if (effect == seg.mode && fxEffect != seg.mode) effect = fxEffect; // only "fx" changes the effect
+    }
     if (effect != seg.mode) seg.setMode(effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
 
@@ -622,7 +631,8 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   strcat(colstr, "]");
   root["col"] = serialized(colstr);
 
-  root["fx"]  = seg.mode;
+  root["ef"]  = seg.mode;                            // the effect's name
+  if (!forPreset) root["fx"] = seg.mode.index();     // deprecated: the effect's index, for clients that read "fx" (presets store only "ef")
   root["sx"]  = seg.speed;
   root["ix"]  = seg.intensity;
   root["pal"] = seg.palette;
