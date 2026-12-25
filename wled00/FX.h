@@ -40,7 +40,6 @@
 #endif
 
 #define DEFAULT_BRIGHTNESS (uint8_t)127
-#define DEFAULT_MODE       0  // effect index (Solid)
 #define DEFAULT_SPEED      (uint8_t)128
 #define DEFAULT_INTENSITY  (uint8_t)128
 #define DEFAULT_COLOR      (uint32_t)0xFFA000
@@ -441,9 +440,10 @@ class EffectRef {
   const Effect *_effect;
   static constexpr const Effect *solid() { return &Effects::coreTable.fx[FX_MODE_STATIC]; }
   static const Effect *resolve(int index);  // the index rule; Solid if none
+  EffectRef &step(int steps, bool backward = false);  // steps over existing effects in index order, wrapping around
  public:
   constexpr EffectRef() : _effect(solid()) {}                                    // Solid
-  constexpr EffectRef(const Effect *effect) : _effect(effect ? effect : solid()) {}  // nullptr gives Solid
+  constexpr EffectRef(const Effect *effect) : _effect(effect ? effect : solid()) {}  // a registered effect (core table or Effects::addEffect()); nullptr gives Solid
   EffectRef(int index) : _effect(resolve(index)) {}                              // index rule (see Effects::fromIndex()); Solid if none
   EffectRef(unsigned index) : _effect(resolve(index > UINT16_MAX ? -1 : (int)index)) {}
   EffectRef(uint8_t) = delete;  // byte-wide paths must use Effects::fromIndex()
@@ -453,28 +453,30 @@ class EffectRef {
   EffectIndex index() const { return Effects::indexOf(_effect); }  // full width; only valid within this build
   uint8_t coreIndex() const;  // index for byte-wide interfaces (UDP, DMX); EFFECT_INDEX_NONE if it does not fit
 
-  EffectRef &operator+=(int steps);  // steps over existing effects in index order, wrapping around
-  EffectRef &operator-=(int steps) { return *this += -steps; }
-  EffectRef &operator++() { return *this += 1; }
-  EffectRef &operator--() { return *this += -1; }
-  EffectRef operator++(int) { EffectRef old = *this; *this += 1; return old; }
-  EffectRef operator--(int) { EffectRef old = *this; *this += -1; return old; }
-  friend EffectRef operator+(EffectRef ref, int steps) { return ref += steps; }
-  friend EffectRef operator+(int steps, EffectRef ref) { return ref += steps; }
-  friend EffectRef operator-(EffectRef ref, int steps) { return ref += -steps; }
+  EffectRef &operator+=(int steps) { return step(steps); }  // steps over existing effects in index order, wrapping around
+  EffectRef &operator-=(int steps) { return step(steps, true); }
+  EffectRef &operator++() { return step(1); }
+  EffectRef &operator--() { return step(-1); }
+  EffectRef operator++(int) { EffectRef old = *this; step(1); return old; }
+  EffectRef operator--(int) { EffectRef old = *this; step(-1); return old; }
+  friend EffectRef operator+(EffectRef ref, int steps) { return ref.step(steps); }
+  friend EffectRef operator+(int steps, EffectRef ref) { return ref.step(steps); }
+  friend EffectRef operator-(EffectRef ref, int steps) { return ref.step(steps, true); }
   friend int operator-(EffectRef a, EffectRef b);  // signed number of steps from b to a, without wrapping
 
   // comparison with another effect, or with an index (both operand orders; int for literals and FX_MODE_*)
   friend bool operator==(EffectRef a, EffectRef b) { return a._effect == b._effect; }
   friend bool operator!=(EffectRef a, EffectRef b) { return a._effect != b._effect; }
-  friend bool operator==(EffectRef a, int index)      { return (int)a.index() == index; }
-  friend bool operator==(int index, EffectRef a)      { return (int)a.index() == index; }
-  friend bool operator!=(EffectRef a, int index)      { return (int)a.index() != index; }
-  friend bool operator!=(int index, EffectRef a)      { return (int)a.index() != index; }
-  friend bool operator==(EffectRef a, unsigned index) { return a.index() == index; }
-  friend bool operator==(unsigned index, EffectRef a) { return a.index() == index; }
-  friend bool operator!=(EffectRef a, unsigned index) { return a.index() != index; }
-  friend bool operator!=(unsigned index, EffectRef a) { return a.index() != index; }
+  friend bool operator==(EffectRef a, unsigned index) {  // a core index is a pointer compare (a reference never points at an empty slot)
+    return (index < MODE_COUNT) ? a._effect == &Effects::coreTable.fx[index] : a.index() == index;
+  }
+  friend bool operator==(EffectRef a, int index)      { return index >= 0 && a == (unsigned)index; }
+  friend bool operator==(int index, EffectRef a)      { return a == index; }
+  friend bool operator==(unsigned index, EffectRef a) { return a == index; }
+  friend bool operator!=(EffectRef a, int index)      { return !(a == index); }
+  friend bool operator!=(int index, EffectRef a)      { return !(a == index); }
+  friend bool operator!=(EffectRef a, unsigned index) { return !(a == index); }
+  friend bool operator!=(unsigned index, EffectRef a) { return !(a == index); }
   // ordering by index, so that old range checks such as "effectCurrent >= MODE_COUNT" keep compiling
   friend bool operator< (EffectRef a, EffectRef b) { return a.index() <  b.index(); }
   friend bool operator<=(EffectRef a, EffectRef b) { return a.index() <= b.index(); }
@@ -722,7 +724,7 @@ class Segment {
     , spacing(0)
     , opacity(255)
     , cct(127)
-    , mode(DEFAULT_MODE)
+    , mode()
     , palette(0)
     , speed(DEFAULT_SPEED)
     , intensity(DEFAULT_INTENSITY)

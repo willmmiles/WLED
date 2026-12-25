@@ -183,10 +183,12 @@ static size_t effectPosition(const Effect* effect, size_t& count) {
   return position;
 }
 
-EffectRef& EffectRef::operator+=(int steps) {
+EffectRef& EffectRef::step(int steps, bool backward) {
   size_t count;
   size_t position = effectPosition(_effect, count);
-  int target = ((int)position + steps) % (int)count;  // wrap around in both directions
+  int offset = steps % (int)count;  // reduced first: no overflow for any steps
+  if (backward) offset = -offset;
+  int target = ((int)position + offset) % (int)count;  // wrap around in both directions
   if (target < 0) target += count;
   for (const Effect* e : Effects::all()) {
     if (target-- == 0) { _effect = e; break; }
@@ -215,6 +217,7 @@ namespace {
   static_assert(std::is_convertible<int, EffectRef>::value, "an index (FX_MODE_*) selects an effect");
   static_assert(std::is_convertible<uint16_t, EffectRef>::value, "EffectIndex selects an effect");
   static_assert(std::is_convertible<unsigned, EffectRef>::value, "unsigned selects an effect");
+  // uint32_t: unsigned int on ESP8266 (selects an effect), unsigned long on ESP32 (ambiguous: use Effects::fromIndex())
   static_assert(std::is_convertible<const Effect*, EffectRef>::value, "lookups compose: setMode(Effects::fromIndex(i))");
   static_assert(std::is_convertible<std::nullptr_t, EffectRef>::value, "nullptr gives Solid");
   static_assert(!std::is_convertible<uint8_t, EffectRef>::value, "a byte must go through Effects::fromIndex()");
@@ -236,6 +239,7 @@ namespace {
     ref = EffectRef(0);
     bool result = (ref == 0) || (0 == ref) || (ref != FX_MODE_STATIC) || (ref < MODE_COUNT) || (ref >= 0) || (ref == nullptr);
     ++ref; --ref; ref += 2; ref -= 2; ref = ref + 1; ref = 1 + ref; ref = ref - 1;
+    ref += INT_MAX; ref -= INT_MIN; ref = ref - INT_MIN;  // no overflow (steps are reduced modulo the effect count)
     (void)result;
   }
 }
