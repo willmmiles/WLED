@@ -510,8 +510,8 @@ class EffectRef {
 };
 static_assert(std::is_trivially_copyable<EffectRef>::value, "Segment is copied with memcpy");
 
-// JSON output: an effect is written as its index
-inline bool convertToJson(const EffectRef &effect, JsonVariant dst) { return dst.set(effect.index()); }
+// JSON output: an effect is written as its name, which identifies it across firmware builds (its index may not)
+inline bool convertToJson(const EffectRef &effect, JsonVariant dst) { return dst.set(effect->name()); }
 
 // A change of effect, parsed once from an input ("fx" in JSON, FX= over HTTP, ...) and then applied to each
 // segment: relative forms step from the segment's own effect, random forms draw for each segment.
