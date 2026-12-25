@@ -346,3 +346,60 @@ No remaining consumer of `"fx"` as a number in wled00/data, the firmware or in-t
 | 1 | Downgrade note is accurate for core names only; usermod names starting with a digit, `r` or `~` select another effect on 16.x. The design's downgrade note was also wrong (only a *leading* `r` is random). | Message amended (`amend!` ba42241d9); design note corrected. |
 | 2 | Name the main affected client (Home Assistant / python-wled) | Added to the message. |
 | 3 | Names use JSON pool memory; a preset saved from a full document would store `"fx":null` silently | Not changed: measured above (no change to the limit); the key slot could already fail the same way before. A `pDoc->overflowed()` check in `savePreset()` would be a separate robustness change. |
+
+## Commit 9 (optional): Add a deprecated shim for the old effect list API (26a0353fc)
+
+### Build and tests
+
+| Build | Flash | RAM | vs commit 8 |
+|---|---|---|---|
+| esp32dev_bench | 1,335,483 | 85,384 | +16 / 0 (unused shim functions are discarded) |
+| nodemcuv2_160_bench | 921,427 | 45,256 | +80 / 0 (`JSON_mode_names` branch in `extractModeName()`) |
+| usermods (all, ESP32) | ok, no deprecation warnings | | |
+
+New out-of-tree test usermod `/workspaces/testing/usermods/fx_compat_test`, written against the old API and built in a separate env (`esp32dev_compat`, so its extra effect doesn't disturb the main suite): `strip.addEffect(255, …)`, `getModeCount()`, `getModeData()` (effect, gap = "RSVD"), `getModeDataSrc()`, `extractModeName(…, JSON_mode_names, …)`, `extractModeSlider()`, `extractModeDefaults()`; after the fixup also `getModeData(effectCurrent)`, `extractModeName(effectCurrent, …)` and the palette query (slider 255). Compiles with only the intended deprecation warnings; all 10 runtime checks pass on ESP32. Regression suites pass on both boards with the normal bench builds.
+
+### Agent review
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | `uint8_t id = strip.addEffect(255, …)` silently becomes Solid (256 truncated to 0) | Deprecation text says so (307a84fa9); no shim can fix it. |
+| 2 | Old display code passing `effectCurrent` to `getModeData()` / `extractModeName()` doesn't compile | Added `EffectRef` overloads (307a84fa9); integer arguments still pick the integer versions. |
+| 3 | Differences from old values: `getModeData()` beyond the highest ("Solid"), `extractModeName()` of a gap ("RSVD"), palette query of `extractModeSlider()` | Matched (307a84fa9). Remaining (accepted): beyond the highest, `extractModeName()` writes "" instead of leaving `dest` untouched; the palette query returns "pal" also for an effect without metadata. |
+| 4 | `getModeDataSrc()` keeps its array in RAM | Lifetime documented. |
+
+## Commit 10: Register usermod effects at compile time (0f4aa299d)
+
+### Build
+
+| Build | Flash | RAM | vs commit 9 (with fixup) |
+|---|---|---|---|
+| esp32dev_bench | 1,335,727 | 85,384 | +244 / 0 (includes the test usermod's static effect) |
+| nodemcuv2_160_bench | 921,707 | 45,256 | +280 / 0 |
+| esp32dev_debug | ok | | |
+| usermods (all, ESP32) | ok | | |
+
+### Tests
+
+- Test usermod gains a static effect `REGISTER_EFFECT(fxnEffectC, …)`. Both boards: "FXN Static C" at 256, runtime A/B at 257/258 (`u.fxnames [257, 258, 258, 256]`), name and metadata listed, selectable by name, `fxdef` loads its default, stepping core → static → runtime, fxmap lists it; all earlier stages pass (the test script now separates the first usermod index, 256, from the first runtime index).
+- Debug-build check (`esp32dev_badstatic`: WLED_DEBUG plus `/workspaces/testing/usermods/fx_static_bad`, which statically registers "Blink" and "~"): serial log shows `WARNING: static effect with an invalid or duplicate name: Blink@!;!;;01` and `… ~@!;!;;01`.
+- **Bug found and fixed before committing:** the first run printed `(null)` for every static entry although the ELF layout was right (`effects_begin` 0x3f4316a0, entries at a0 and a8, `effects_end` b0). GCC folded loads through `&effects_begin[i]` — a zero-length `static const` array with `= {}` — to zero. All accesses now go through `staticEffects()` / `staticCount()`, which pass the marker pointers through an empty `asm` barrier.
+- Layout checked: Xtensa (above) and RISC-V (esp32c3dev build with three entries: begin 3c13f000, entries 000/008/010, end 018) — packed, no gaps.
+
+### Agent review
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | The usermods dynarray (`um_manager.cpp`) iterates `DYNARRAY_BEGIN(usermods)` the same way: same latent folding UB, works today by luck | Out of scope for this series (dynarray.h / usermod manager): flagged to the user as a separate change. |
+| 2 | No-gap layout untested on RISC-V | Checked on esp32c3 (above); the debug check now also reports malformed entries (null data/fcn) (7e079c1ac). |
+| 3 | `REGISTER_EFFECT` in a header registers the effect once per including file | Comment says "one .cpp file, not a header" (7e079c1ac). |
+| 4 | Bad static names stay registered in release builds | Consistent with the design ("duplicates not supported"); a duplicate of a core name is reachable by index only. |
+
+## Commit 11: Register usermod effects at compile time where possible (821794d78)
+
+user_fx (8), PS_Comet, pov_display, usermod_v2_animartrix (51) move from `Effects::addEffect()` in `setup()` to `REGISTER_EFFECT`; Temperature and pixels_dice_tray register conditionally and keep `addEffect()`. The user_fx README shows the new registration.
+
+- Build: usermods (all, ESP32) ok.
+- Test (`esp32dev_umfx`: bench + user_fx + PS_Comet, ESP32): all 9 effects listed at 256–264, before the test usermod's (265–267); "Diffusion Fire", "PS Comet", "Ants", "Lava Lamp" select by name and render, no reboot. Observed: the linker places one file's entries in reverse declaration order, so the generated comment says the indices "follow link order".
+
+Agent review of commit 11: no findings (declaration order, no `#if` guards, nothing conditional moved, README accurate).
