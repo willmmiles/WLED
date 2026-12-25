@@ -378,11 +378,12 @@ namespace wled {
 
 // Effect list
 // An effect is identified by its name. Its index is its position in the effect list: core effects
-// (0..MODE_COUNT-1) keep their index across builds; effects added at runtime follow them and are only
-// valid within one firmware build. Numeric interfaces carry the index; everything else should hold a
-// pointer to the effect.
+// (0..MODE_COUNT-1, at most 254) keep their index across builds; 255 is reserved; effects added at runtime
+// start at 256 and are only valid within one firmware build. Numeric interfaces carry the index; everything
+// else should hold a pointer to the effect (EffectRef).
 using EffectIndex = uint16_t;
 constexpr EffectIndex EFFECT_INDEX_NONE = 255;  // reserved: never names an effect
+static_assert(MODE_COUNT <= EFFECT_INDEX_NONE, "core effect indices must fit a byte below EFFECT_INDEX_NONE");
 
 typedef void (*effect_function)();  // effect render function
 

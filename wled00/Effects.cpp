@@ -16,7 +16,7 @@ static std::vector<const Effect*>& runtimeEffects() {
   return list;
 }
 
-static constexpr EffectIndex RUNTIME_INDEX_BASE = MODE_COUNT;  // index of the first runtime effect
+static constexpr EffectIndex RUNTIME_INDEX_BASE = EFFECT_INDEX_NONE + 1;  // index of the first runtime effect: after the core range and the reserved 255
 
 // Returns the core effect in a table slot, or nullptr if that slot is empty
 static inline const Effect* coreEffect(size_t slot) {
@@ -51,13 +51,14 @@ EffectIndex Effects::indexOf(const Effect* effect) {
 }
 
 EffectIndex Effects::getHighestIndex() {
-  return RUNTIME_INDEX_BASE + runtimeEffects().size() - 1;
+  const auto& list = runtimeEffects();
+  return list.empty() ? MODE_COUNT - 1 : RUNTIME_INDEX_BASE + list.size() - 1;
 }
 
 const Effect* Effects::addEffect(const Effect* effect) {
   if (!effect || !effect->data || !effect->fcn) return nullptr;
   auto& list = runtimeEffects();
-  if (RUNTIME_INDEX_BASE + list.size() >= EFFECT_INDEX_NONE) {  // indices must fit in a byte (Segment::mode)
+  if (RUNTIME_INDEX_BASE + list.size() >= UINT16_MAX) {  // indices must fit an EffectIndex (and leave UINT16_MAX unused, so loops up to the highest index end)
     DEBUG_PRINTF_P(PSTR("WARNING: effect list full, could not add effect: %s\n"), effect->data);
     return nullptr;
   }
@@ -88,6 +89,7 @@ const char* Effects::standardSliderLabel(unsigned slider) {
 }
 
 // Iteration: positions 0..MODE_COUNT-1 are core table slots (empty ones are skipped), then the runtime list
+// (whose indices start at RUNTIME_INDEX_BASE)
 Effects::Iterator::Iterator(size_t position) : _position(position) {
   while (_position < MODE_COUNT && !coreEffect(_position)) ++_position;
 }
