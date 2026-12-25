@@ -131,3 +131,218 @@ The compiler found the expected sites: `%=` (button), byte → EffectRef (UDP re
 | pixels_dice_tray: `setMode(nullptr)` if registration failed | Refuted: gives Solid, as `setMode(0xFF)` did. |
 
 Fixes: 1d62ba644 (code), 0a2354fce (message). Builds pass (ESP32 flash 1,332,703; ESP8266 915,967); stage 1+2 tests pass on both boards, UDP included.
+- Agent round 2: fixes confirmed; it retracted its uint32_t finding (it had checked the IDF 4 toolchain). New low-risk observation: `ref == 255` was true for an unregistered effect (`indexOf()` returns 255) — guarded in 55607b53c.
+- CodeRabbit round 2 (base ca4e25da0, head 0a2354fce; run from a separate detached worktree, /workspaces/WLED-fx-names-cr, so work could continue): 5 findings, all refuted, no change:
+  - JSON / HTTP parse `fx` into a byte, so an index ≥ 256 can't be selected — not reachable in this commit (registration capped at 254); commit 3 replaces that parsing with `EffectChange`.
+  - Three null-reference questions (`setMode(Effects::fromIndex(x))` in set.cpp, IR/remote fallback, pixels_dice_tray `Draw`) — refuted: `EffectRef(const Effect*)` maps `nullptr` to Solid. CodeRabbit reports it cannot retrieve FX.h at the reviewed revision, which is why these recur.
+
+Commit 2 done.
+
+## Commit 3: Parse effect selections into EffectChange (38fd565ca)
+
+### Build
+
+| Build | Flash | RAM | vs commit 2 (with fixups) |
+|---|---|---|---|
+| esp32dev_bench | 1,334,027 | 85,288 | +1,324 / +8 |
+| nodemcuv2_160_bench | 918,063 | 45,124 | +2,096 / 0 |
+| usermods (all, ESP32) | ok | | |
+
+### Tests
+
+`test_fx_names.py <ip> 3` (stages 1–3): every row of the `fromExpression()` spec — `~`/`~-`/`w~`/`w~-` wrap, `~N`/`~-N` stop, `w~N`/`w~-N` jump at the ends and stop elsewhere, `~0`/`~-0` no change, stepping across a gap both ways; ranges: `1~3r` inclusive (all of 1, 2, 3 drawn), `X~Y~`/`~-`/`~N`/`w~` within the range and from outside it, X > Y and empty ranges change nothing; strings that only looked like expressions (`random`, `r5`, `5abc`, `1~5`, ` 5`, `~ 1`, `w`, `1~3rr`, `70000`, names) select Solid; `""`, -1, 3.5, true, null change nothing; numbers > 65535 and beyond the highest index select Solid; HTTP `FX=5&SX=10` (value ends at `&`), `FX=1~3r` (HTTP ranges), `FX=abc`, empty `FX=`. All pass on both boards, with the stage 1–2 checks.
+
+### Deviations from the design notes
+
+- `EffectChange::fromString()` is introduced here rather than in commit 6: commit 3 already has two string callers (JSON converter, HTTP `FX=`). For now it is `""` → none, expression, else Solid; commit 6 puts the name lookup in front.
+- Factories `EffectChange::absolute(index)` and `EffectChange::random()` (used by the JSON converter, IR and remote "FX" fallback).
+- HTTP `FX=` stays relative to the selected segment and applies the result to all selected segments (today's behaviour); JSON stays per segment.
+- `getVal()`/`parseNumber()` are unchanged (other fields, including `ps` and its range hook, still use them).
+
+### Agent review (round 1)
+
+No bugs; the parser was checked against every grammar form and many rejects (`5~`, `1~5`, `5~-`, `5w~`, `~5w`, `~-5-`, `w`, `ww~`, `-5`, `~+5`, `1~5rr`), `apply()` for every step mode and range case.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Commit message misses: IR/remote `presetFallback` "FX" semantics; long JSON strings now select Solid; HTTP `FX=N` no longer truncated to a byte | Added (`amend!` 5a9700cfd) |
+| 2 | JSON numbers ≥ 2³¹ (stored as unsigned) give no change, not Solid | Fixed (9ab6f2b8f): `JsonUInt` → Solid; `canConvertFromJson` agrees. Test added (3000000000 → Solid). |
+| 3 | JSON strings are cut at an embedded NUL (`strlen`) | No code change: ArduinoJson 6 stores NUL-terminated strings, so the length isn't available. The design note about embedded NULs in name matching is moot for JSON input. |
+| 4 | HTTP `FX=` parsing (other keys, `strcspn`, URL-encoding, callers without a request) | No issue |
+| 5 | `long` clamp gains nothing (32-bit) | Fixed (9ab6f2b8f) |
+| 6 | `parseStep` comment names the wrong outputs | Fixed (9ab6f2b8f) |
+
+Round 2: fixes confirmed. Optional leftovers not taken: whole-number floats ≥ 2³² still change nothing (as before); the message could add that a long unknown string also unloads a running playlist.
+
+Re-test after fixups: stages 1–3 pass on both boards.
+
+### CodeRabbit (base 55607b53c, head 5a9700cfd: commit 3 with fixups)
+
+| Finding | Disposition |
+|---|---|
+| HTTP `FX=` applies the selected segment's result to all selected segments, so an empty range (`FX=65000~65001r`) copies the selected segment's effect to the others instead of leaving each unchanged | Not changed: that is today's HTTP semantics (`effectIn` from the selected segment, applied to all), kept deliberately; applying per segment would also change `FX=~` (each segment would step from its own effect). Noted for the PR description. |
+
+Commit 3 done.
+
+## Commit 4: Start runtime effect indices at 256 (32c4978bb)
+
+### Build
+
+| Build | Flash | RAM | vs commit 3 (with fixups) |
+|---|---|---|---|
+| esp32dev_bench | 1,334,107 | 85,288 | +80 / 0 |
+| nodemcuv2_160_bench | 918,159 | 45,124 | +96 / 0 |
+| usermods (all, ESP32) | ok | | |
+
+### Tests
+
+`test_fx_names.py <ip> 4` (stages 1–4; the test script now takes the first runtime index from the stage): runtime effects at 256 and 257, fxcount 258, 33 `RSVD` entries (223..255) with empty metadata; 240, 254, 255 select Solid; `"~"`/`"~-"` step between 222 and 256; ranges span the reserved range; HTTP `FX=257`; XML `<fx>257</fx>`; UDP: with the sender on a runtime effect the receiver keeps its own effect (255 on the wire). All pass on both boards.
+
+`/json` (state, info, effects, palettes) on the ESP8266: 5,286 bytes with 258 effects, 73 palettes, single segment; free heap 23.9 KB. (The design's "measure with the maximum number of segments" is still open.)
+
+### Agent review (round 1)
+
+No issues beyond the commit message: nothing in wled00, the usermods or wled00/data still assumes byte indices or indices following MODE_COUNT (index.js uses positions from `/json/effects` and filters `RSVD` by name; pixelforge hard-codes core indices only; `/json/si` has no effect list).
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Commit message misses: saved state referring to usermod effects by number changes; a 16.x UDP receiver selects Solid on 255 | Added (`amend!` a620ce704) |
+
+### CodeRabbit (base 5a9700cfd, head 32c4978bb)
+
+| Finding | Disposition |
+|---|---|
+| UDP/DMX send `coreIndex()` = 255 for runtime effects; does the receiver keep its effect? | Confirmed by design and by test: the receiver keeps its effect (bench: ESP32 → ESP8266). Documented in the commit message and release notes. |
+| Could a compact positional effect list put the first runtime effect at MODE_COUNT instead of 256? | Refuted: `/json/effects` and `/json/fxdata` pad unused indices with `RSVD`/`""`; index.js uses array positions; tested (`effects[256] == "FXN Runtime A"`). |
+
+Commit 4 done.
+
+## Commit 5: Require unique effect names that are not expressions (25d76b883)
+
+### Build
+
+| Build | Flash | RAM | vs commit 4 |
+|---|---|---|---|
+| esp32dev_bench | 1,334,291 | 85,384 | +184 / +96 |
+| nodemcuv2_160_bench | 919,955 | 45,256 | +1,796 / +132 |
+| usermods (all, ESP32) | ok | | |
+
+The RAM growth (and part of the flash growth) is the test usermod (its rejected-name strings and `String` buffers). ESP8266 ELF checked: the `_data_FX_*` strings are still in `.irom0.text` (flash); no effect metadata appears in `.rodata` or `.data`.
+
+Compile-time check verified to fire, temporarily renaming "Copy Segment": to "Blink" → `error: call to non-'constexpr' function 'void coreEffectNameIsADuplicate()'`; to "1~5r" → `… coreEffectNameIsAnEffectExpression()`. Compiles under C++17 (ESP8266) and C++20 (ESP32).
+
+### Tests
+
+`test_fx_names.py <ip> 5` (stages 1–5): `setup()` registrations rejected for a core name ("Blink"), a runtime name ("FXN Runtime A"), an empty name, and the expressions "~", "12", "4~10r", "w~-3"; at runtime "~fxn tilde" (leading "~", lowercase) and "r2d2" are accepted, a repeat is rejected, and both are listed in `/json/effects`. The test then reboots the board and checks the effect list is back to normal. All pass on both boards.
+
+### Deviations from the design notes
+
+- The compile-time check needed `fromExpression()` (and its helpers, `absolute()`, `random()`, `Effect::name()`) to be `constexpr` in FX.h, and the core `_data_FX_*` strings to be `constexpr` (the design notes predicted the latter). `fromString()`, `apply()` and the converters stay in Effects.cpp.
+- `addEffect()` also rejects an empty name (not an expression, but it can't identify an effect).
+
+### Agent review (round 1)
+
+Checked: no ODR issue with the header constexpr functions; the static_assert evaluates every name (no silent skip); all 219 strings constexpr + PROGMEM; no in-tree usermod name breaks the rule.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | `Effects::find()` matches a query that runs past the name into the metadata (`"Blink@!,Duty cycle"` → Blink) | Fixed (242e8093d): stop at `'@'`. Tested in stage 6 (`"Blink@..."` selects Solid). |
+| 2 | user_fx README: copied core names are now rejected silently | One line added on what `addEffect()` rejects (242e8093d). The Sinelon strings shown are the core code, and the text already says to rename the copy. |
+| 3 | O(n²) compile-time duplicate check | Not changed: ~2–3 M constexpr operations, well inside GCC's limit; build time unaffected in practice. |
+| 4 | Inlined `Effect::name()` may duplicate code | Measured: ESP32 +184 B for the whole commit. |
+
+Round 2: fix confirmed.
+
+## Commit 6: Accept effect names in effect input (b3fd7c13b)
+
+### Build
+
+| Build | Flash | RAM | vs commit 5 |
+|---|---|---|---|
+| esp32dev_bench | 1,334,751 | 85,384 | +460 / 0 |
+| nodemcuv2_160_bench | 920,739 | 45,256 | +784 / 0 |
+| usermods (all, ESP32) | ok | | |
+
+### Tests
+
+`test_fx_names.py <ip> 6` (stages 1–6; the stage-3 "names select Solid" case is stage-dependent): names select exactly (case-sensitive; `"blink"`, `"Blink "`, `"Blink@..."` → Solid; `"Blink Rainbow"` not its prefix), runtime effects by name, `"Fire 2012"`; array form picks only among known names, no known name or `[]` → Solid; object form random within `from`..`to`, `"~"`/`"~-"` wrap within, missing ends, unknown name / pick → Solid, reversed → no change; HTTP `FX=Blink&SX=33`, `FX=Fire%202012`, `FX=FXN+Runtime+A`. All pass on both boards.
+
+### Deviations from the design notes
+
+- Array with no known name, and an unknown `from`/`to`/`pick`, select Solid (the design's general "failed lookup selects Solid"; the donor branch changed nothing). `from` after `to` changes nothing (consistent with `X~Y` for X > Y; the donor swapped). Default `pick` is `"r"`.
+- The array form draws when the JSON is converted, which happens once per segment in `deserializeSegment()`, so each segment still gets its own draw; `EffectChange` needs no storage for the set. The object form becomes a range `EffectChange` (the converter is a friend so it can set the range).
+
+### Agent review (round 1)
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | A non-string `"pick"` (5, true, ["~"]) became `"r"` (ArduinoJson `|` returns the default for non-strings) | Fixed (446e5dbd1): only a missing or string pick is valid; tests `pick:5` → Solid. |
+| 2 | Trying the expression before the name gives the same results and avoids scanning all effects for `"~"`, `"r"`, numbers | Taken (446e5dbd1): `fromString()` = expression, then name. Equivalent because no name is an expression; comments updated. |
+| 3 | Object form: numeric `from`/`to` select Solid | Documented: the object form takes names (`"10~20r"` covers numeric ranges). Test added. |
+| 4 | Array form: non-strings skipped, duplicates weigh more, draw happens at conversion (still per segment) | Documented in FX.h. |
+| 5 | `{}` means any effect | Documented; test added. |
+| 6 | Commit message implies URL-decoding everywhere; only `/win` requests are decoded | Reworded (`amend!` 3761d2ab8). |
+
+## Commit 7: Show effects by name in the UI, from /json/fxmap (c3cbd48bc)
+
+### Build
+
+| Build | Flash | RAM | vs commit 6 (with fixups) |
+|---|---|---|---|
+| esp32dev_bench | 1,335,471 | 85,384 | +720 / 0 |
+| nodemcuv2_160_bench | 921,427 | 45,256 | +688 / 0 |
+| usermods (all, ESP32) | ok | | |
+| `npm test` | pass | | |
+
+(The flash numbers include the web UI change.)
+
+### Tests
+
+- `test_fx_names.py <ip> 7`: `/json/fxmap` equals `{name: {info: fxdata[i], id: i}}` built from `/json/effects` + `/json/fxdata` (221 entries on ESP32, 204 on ESP8266), also through a slow reader (5 chunks). The UDP check now waits until the receiver has been up 20 s (it missed the first packets right after the previous run's reboot once).
+- New `test_fx_names_ui.js` (jsdom, installed in the scratchpad, loads the board's own UI page): one list item per fxmap entry, Solid first, sorted, names unique, no `RSVD`; the selected item follows the state (a runtime effect at index 256); clicking "Blink" and "FXN Runtime B" selects them on the board (the UI sends `{"seg":{"fx":"<name>"}}`); slider labels follow the metadata; no script errors. Needed a jsdom `innerText` polyfill (not a UI bug). Passes on both boards.
+- Noted, unchanged: the UI shows a slider label's `=default` as part of the label ("Size=40"), as before; no core effect uses label defaults.
+
+### Deviations from the design notes
+
+- The UI is the donor branch's index.js change, adapted: the state's `"fx"` is still an index in this commit, so `readState()` maps it to a name (`fxName()`); commit 8 drops the mapping.
+
+### Agent review (round 1)
+
+Checked: `serveFxMap` chunking (partial elements never counted, closing brace once, `RESPONSE_TRY_AGAIN` when nothing fits), routing order, escaping (`esc()` for attributes and labels, `CSS.escape()` in selectors, `onClick` passes `this`), every former effect-id site in index.js (Solid first, 2D/1D filter, sticky Solid, legacy `<128` slider rule, `makePUtil`, simplified UI, `loadFX()` reload), web UI style rules.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Effect tooltip shows "(Blink)" instead of the index users rely on for the API | Fixed (065e02a84): `generateListItemHtml()` takes a `title` (default: id); effects pass their index. UI test checks the tooltip. |
+| 2 | `data-opt` (effect metadata) inserted into HTML unescaped (pre-existing) | Fixed (065e02a84): `esc(effectPar)`; `dataset.opt` decodes it back. |
+| 3 | Sticky check `id==0` is loose: a name like `" "` would be pinned | Fixed (065e02a84): strict per list. |
+| 4 | Integer-like names (allowed above 65535) reorder object keys, breaking Solid-first | Fixed (065e02a84): the sorted list is an array of `[name, effect]` pairs. |
+| 5 | Comment typo from the donor patch | Fixed (065e02a84) |
+
+Round 2: all five confirmed.
+
+## Commit 8: Serialize effects by name (708dbf297)
+
+### Build
+
+| Build | Flash | RAM | vs commit 7 (with fixups) |
+|---|---|---|---|
+| esp32dev_bench | 1,335,467 | 85,384 | −4 / 0 |
+| nodemcuv2_160_bench | 921,347 | 45,256 | −80 / 0 |
+| usermods (all, ESP32) | ok | | |
+| `npm test` | pass | | |
+
+### Tests
+
+- `test_fx_names.py <ip> 8` (all stages; from stage 8 the script maps the state's name back to an index for the earlier checks): `/json/state`, `/json/si` and `/json` report `"fx"` as the name; the XML reply keeps the index; a saved preset (presets.json) stores `"fx":"FXN Runtime B"` and restores it; state round trip by name; UDP sync (receiver state mapped the same way). Pass on both boards.
+- `test_fx_names_ui.js <ip> 8`: clicking an effect gives its name in the state; pass on both boards.
+- `/json` with the maximum number of segments (ESP8266, 16, 10 KB document): with 16-character segment names the document is full at 16 segments and the `effects` array is dropped; without segment names all 16 fit. The base firmware (flashed for the comparison over OTA, then commit 8 restored) drops `effects` at the same point (16 named segments), so names in state don't move this existing limit.
+
+### Agent review (round 1)
+
+No remaining consumer of `"fx"` as a number in wled00/data, the firmware or in-tree usermods; `differs()` compares `EffectRef`s; playlists use preset ids; the preset editor shows JSON as text; WebSocket broadcasts are the same `serializeState()` output.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Downgrade note is accurate for core names only; usermod names starting with a digit, `r` or `~` select another effect on 16.x. The design's downgrade note was also wrong (only a *leading* `r` is random). | Message amended (`amend!` ba42241d9); design note corrected. |
+| 2 | Name the main affected client (Home Assistant / python-wled) | Added to the message. |
+| 3 | Names use JSON pool memory; a preset saved from a full document would store `"fx":null` silently | Not changed: measured above (no change to the limit); the key slot could already fail the same way before. A `pDoc->overflowed()` check in `savePreset()` would be a separate robustness change. |
