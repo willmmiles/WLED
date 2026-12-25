@@ -359,3 +359,73 @@ namespace {
 }
 
 } // namespace wled
+
+
+/*
+ * Compatibility with code written for the effect list API before Effect and EffectRef (deprecated; see FX.h)
+ */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+
+const char JSON_mode_names[] PROGMEM = "[]";  // only its address is used: it selects effect names in extractModeName()
+
+static const char _data_RESERVED[] PROGMEM = "RSVD";
+
+// The effect at exactly this index (no index rule), or nullptr
+static const wled::Effect* effectAtIndex(wled::EffectIndex index) {
+  const wled::Effect* effect = wled::Effects::fromIndex(index);
+  return (effect && wled::Effects::indexOf(effect) == index) ? effect : nullptr;
+}
+
+const char* WS2812FX::getModeData(unsigned id) const {
+  if (id > wled::Effects::getHighestIndex()) return wled::Effects::coreTable.fx[FX_MODE_STATIC].data;  // as before: Solid beyond the highest index
+  const wled::Effect* effect = effectAtIndex(id);
+  return effect ? effect->data : _data_RESERVED;
+}
+
+const char** WS2812FX::getModeDataSrc() {
+  static std::vector<const char*> modeData;  // rebuilt on each call: effects may have been added since
+  modeData.resize(wled::Effects::getHighestIndex() + 1);
+  for (size_t index = 0; index < modeData.size(); index++) modeData[index] = getModeData(index);
+  return modeData.data();
+}
+
+wled::EffectIndex WS2812FX::addEffect(uint8_t, wled::effect_function fcn, const char* data) {
+  const wled::Effect* effect = wled::Effects::addEffect(data, fcn);
+  return effect ? wled::Effects::indexOf(effect) : wled::EFFECT_INDEX_NONE;
+}
+
+uint8_t extractModeName(wled::EffectRef effect, const char* src, char* dest, uint8_t maxLen) {
+  if (src != JSON_mode_names) return extractModeName(effect.coreIndex(), src, dest, maxLen);
+  std::string_view name = effect->name();
+  size_t length = std::min(name.size(), (size_t)maxLen);
+  snprintf_P(dest, maxLen + 1, PSTR("%.*s"), (int)length, name.data());
+  return length;
+}
+
+uint8_t extractModeSlider(wled::EffectRef effect, uint8_t slider, char* dest, uint8_t maxLen, uint8_t* var) {
+  if (slider == 255) {  // the palette: "pal", and its default in var
+    snprintf_P(dest, maxLen, PSTR("pal"));
+    const char* section = effect->data;  // the palette section follows the slider and color sections
+    for (int separators = 0; *section && separators < 2; section++) if (*section == ';') separators++;
+    if (var && *section) {
+      const char* value = section;
+      if (*value < '0' || *value > '9') while (*value && *value != ';' && *value != '=') value++;
+      if (*value == '=') value++;
+      if (*value >= '0' && *value <= '9') *var = atoi(value);
+    }
+    return strlen(dest);
+  }
+  std::string_view label = effect->sliderLabel(slider);
+  if (var && label.data()[label.size()] == '=') *var = atoi(label.data() + label.size() + 1);  // a "label=default" value
+  if (label == "!") label = wled::Effects::standardSliderLabel(slider);
+  size_t length = std::min(label.size(), (size_t)maxLen - 1);
+  snprintf_P(dest, maxLen, PSTR("%.*s"), (int)length, label.data());
+  return length;
+}
+
+int16_t extractModeDefaults(wled::EffectRef effect, const char* segVar) {
+  return effect->defaultValue(segVar ? segVar : "");
+}
+
+#pragma GCC diagnostic pop
