@@ -428,7 +428,7 @@ git filter-branch -f --index-filter 'git rm -r --cached -q --ignore-unmatch docs
 GIT_SEQUENCE_EDITOR=<drop_empty_picks.sh> GIT_EDITOR=: git rebase -i --autosquash --keep-empty 8122976c6
 ```
 
-(`drop_empty_picks.sh`: comment out `pick`/`fixup` lines of empty commits, keep `fixup -C` lines; copy in `/tmp/claude-1000/s/012856679724/scratchpad/drop_empty_picks.sh`.) Result: 11 commits, code identical to the branch tip, amended messages present, no leftover `fixup!`/`amend!` markers. Every one of the 11 folded commits builds for `esp32dev` and `nodemcuv2_160` (bisectable). The last three comment fixups (daaf31349, 09acec9f4, 4d0fe3a88) came after the fold test; they change comments and add one macro.
+(`drop_empty_picks.sh`: comment out `pick`/`fixup` lines of empty commits, keep `fixup -C` lines; copy in `/workspaces/testing/drop_empty_picks.sh`.) Result: 11 commits, code identical to the branch tip, amended messages present, no leftover `fixup!`/`amend!` markers. Every one of the 11 folded commits builds for `esp32dev` and `nodemcuv2_160` (bisectable). The last three comment fixups (daaf31349, 09acec9f4, 4d0fe3a88) came after the fold test; they change comments and add one macro.
 
 ### Size (plain release envs, no test usermods)
 
