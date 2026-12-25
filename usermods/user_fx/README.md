@@ -487,7 +487,7 @@ REGISTER_USERMOD(user_fx);
 So now let's say that you wanted add the effects  "Diffusion Fire" and "Sinelon" through this same Usermod file:
 * Navigate to [the code for Sinelon](https://github.com/wled/WLED/blob/7b0075d3754fa883fc1bbc9fbbe82aa23a9b97b8/wled00/FX.cpp#L3110).
 * Copy this code, and place it below the metadata string for Diffusion Fire.  Be sure to get the metadata string as well--and to name it something different than what's already inside the core WLED code.  (Refer to the metadata String section above for more information.)
-* Register the effect using the `addEffect` function in the Usermod class.
+* Register the effect using the `addEffect` function in the Usermod class. It returns `nullptr` (and the effect is not added) if the name is empty, is already used by another effect, or looks like an effect expression such as `12`, `~` or `r`.
 * Compile the code!
 
 ## Compiling
