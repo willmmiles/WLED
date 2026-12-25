@@ -11300,7 +11300,7 @@ static constexpr char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Dens
 
 // The core effect table (Effects::coreTable) is built at compile time and put in flash, indexed by FX_MODE_*
 // (an effect's index). Slots of effects that are not compiled in stay empty (data == nullptr).
-// Effects added at runtime are kept in a list in RAM (Effects.cpp).
+// Usermod effects are registered at compile time (REGISTER_EFFECT) or at runtime (Effects::addEffect()); see Effects.cpp.
 static constexpr wled::Effects::CoreTable createBuiltinFXTable() {
   wled::Effects::CoreTable fxList{};
 

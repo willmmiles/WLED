@@ -378,9 +378,9 @@ namespace wled {
 
 // Effect list
 // An effect is identified by its name. Its index is its position in the effect list: core effects
-// (0..MODE_COUNT-1, at most 254) keep their index across builds; 255 is reserved; effects added at runtime
-// start at 256 and are only valid within one firmware build. Numeric interfaces carry the index; everything
-// else should hold a pointer to the effect (EffectRef).
+// (0..MODE_COUNT-1, at most 254) keep their index across builds; 255 is reserved; usermod effects (REGISTER_EFFECT(),
+// then Effects::addEffect()) start at 256 and are only valid within one firmware build. Numeric interfaces carry
+// the index; everything else should hold a pointer to the effect (EffectRef).
 using EffectIndex = uint16_t;
 constexpr EffectIndex EFFECT_INDEX_NONE = 255;  // reserved: never names an effect
 static_assert(MODE_COUNT <= EFFECT_INDEX_NONE, "core effect indices must fit a byte below EFFECT_INDEX_NONE");
@@ -406,7 +406,7 @@ struct Effect {
 };
 
 namespace Effects {
-  constexpr bool isRegistrable(const char *data, effect_function fcn) { return data && fcn; }  // REGISTER_EFFECT() precondition
+  constexpr bool isRegistrable(const char *data, effect_function fcn) { return data && fcn; }  // internal: REGISTER_EFFECT() precondition
 
   // The core effect table, indexed by FX_MODE_*: built at compile time, in flash; empty slots have no data
   struct CoreTable {
@@ -430,7 +430,7 @@ namespace Effects {
 
   // Iterates the existing effects in index order: for (const Effect *effect : Effects::all())
   class Iterator {
-    size_t _position;  // core table position, then runtime list position after MODE_COUNT
+    size_t _position;  // core table position; after MODE_COUNT, the static usermod effects, then the runtime list
   public:
     explicit Iterator(size_t position);  // positions on the first existing effect at or after position
     const Effect *operator*() const;
