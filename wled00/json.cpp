@@ -1252,7 +1252,7 @@ void serializeModeNames(JsonArray arr)
 
 // Writes a JSON-escaped string (with surrounding quotes) into dest[0..maxLen-1].
 // Returns bytes written, or 0 if the buffer was too small.
-static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
+static size_t writeJSONString(uint8_t* dest, size_t maxLen, std::string_view src) {
   size_t pos = 0;
 
   auto emit = [&](char c) -> bool {
@@ -1263,12 +1263,12 @@ static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
 
   if (!emit('"')) return 0;
 
-  for (const char* p = src; *p; ++p) {
-    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(*p);
+  for (char c : src) {
+    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(c);
     if (esc) {
       if (!emit('\\') || !emit(esc)) return 0;
     } else {
-      if (!emit(*p)) return 0;
+      if (!emit(c)) return 0;
     }
   }
 
@@ -1328,6 +1328,65 @@ void respondModeData(AsyncWebServerRequest* request) {
   });
 }
 
+// Generate a streamed JSON object of all effects, keyed by name, without gaps:
+// {"<name>":{"info":"<metadata>","id":<index>},...}
+// Like respondModeData(), this sends the reply in blocks of whatever fits in the outbound packet buffer;
+// the only state kept between blocks is the next effect to send.
+static void serveFxMap(AsyncWebServerRequest* request) {
+  wled::Effects::Iterator effect = wled::Effects::all().begin();
+  bool first = true, done = false;
+  request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
+    [effect, first, done](uint8_t* data, size_t len, size_t) mutable -> size_t {
+      if (done) return 0;
+      size_t bytes_written = 0;
+      const wled::Effects::Iterator end = wled::Effects::all().end();
+      while (effect != end) {
+        std::string_view name = (*effect)->name();
+        const char* fxData = (*effect)->data;
+        const char* info = (fxData[name.size()] == '@') ? fxData + name.size() + 1 : ""; // metadata follows the name
+
+        // assemble one element; abandon it if it doesn't fit
+        size_t pos = 0;
+        bool fits = true;
+        auto emitRaw = [&](const char* s) {
+          size_t n = strlen(s);
+          if (fits && (pos + n <= len)) { memcpy(data + pos, s, n); pos += n; }
+          else fits = false;
+        };
+        auto emitString = [&](std::string_view s) {
+          size_t n = fits ? writeJSONString(data + pos, len - pos, s) : 0;
+          if (n) pos += n;
+          else fits = false;
+        };
+        emitRaw(first ? "{" : ",");
+        emitString(name);
+        emitRaw(":{\"info\":");
+        emitString(info);
+        char idBuffer[16];
+        snprintf_P(idBuffer, sizeof(idBuffer), PSTR(",\"id\":%u}"), (unsigned)effect.index());
+        emitRaw(idBuffer);
+        if (!fits) break;  // didn't fit; break loop and try again next packet
+
+        data += pos;
+        len -= pos;
+        bytes_written += pos;
+        first = false;
+        ++effect;
+      }
+
+      if (!(effect != end) && (len >= 2)) {
+        if (first) *data++ = '{'; // empty list (never: Solid always exists)
+        *data = '}';
+        bytes_written += first ? 2 : 1;
+        done = true;
+      }
+
+      // buffer full, but effect list is not complete, try again on next ACK/poll.
+      if (bytes_written == 0) return RESPONSE_TRY_AGAIN;
+      return bytes_written;
+  });
+}
+
 // Global buffer locking response helper class (to make sure lock is released when AsyncJsonResponse is destroyed)
 class LockedJsonResponse: public AsyncJsonResponse {
   bool _holding_lock;
@@ -1367,6 +1426,7 @@ void serveJson(AsyncWebServerRequest* request)
   else if (url.indexOf("eff")   > 0) subJson = json_target::effects;
   else if (url.indexOf("palx")  > 0) subJson = json_target::palettes;
   else if (url.indexOf("fxda")  > 0) { respondModeData(request); return; }
+  else if (url.indexOf("fxmap") > 0) { serveFxMap(request); return; }
   else if (url.indexOf("net")   > 0) subJson = json_target::networks;
   else if (url.indexOf("cfg")   > 0) subJson = json_target::config;
   else if (url.indexOf("pins")  > 0) subJson = json_target::pins;
