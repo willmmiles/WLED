@@ -1246,6 +1246,7 @@ void serializeModeNames(JsonArray arr)
     arr.add((*effect)->name());
     nextIndex = effect.index() + 1;
   }
+  for (; nextIndex <= wled::Effects::getHighestIndex(); nextIndex++) arr.add("RSVD"); // trailing unused indices, as counted by fxcount
 }
 
 // Writes a JSON-escaped string (with surrounding quotes) into dest[0..maxLen-1].

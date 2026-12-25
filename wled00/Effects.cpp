@@ -32,7 +32,7 @@ const Effect* Effects::fromIndex(EffectIndex index) {
     }
     return nullptr;
   }
-  if (index == EFFECT_INDEX_NONE || index < RUNTIME_INDEX_BASE) return nullptr;
+  if (index == EFFECT_INDEX_NONE || index < RUNTIME_INDEX_BASE) return nullptr;  // reserved, or between the core table and the runtime effects
   const auto& list = runtimeEffects();
   size_t position = index - RUNTIME_INDEX_BASE;
   return position < list.size() ? list[position] : nullptr;
@@ -55,7 +55,7 @@ EffectIndex Effects::getHighestIndex() {
 }
 
 const Effect* Effects::addEffect(const Effect* effect) {
-  if (!effect) return nullptr;
+  if (!effect || !effect->data || !effect->fcn) return nullptr;
   auto& list = runtimeEffects();
   if (RUNTIME_INDEX_BASE + list.size() >= EFFECT_INDEX_NONE) {  // indices must fit in a byte (Segment::mode)
     DEBUG_PRINTF_P(PSTR("WARNING: effect list full, could not add effect: %s\n"), effect->data);
@@ -66,6 +66,7 @@ const Effect* Effects::addEffect(const Effect* effect) {
 }
 
 const Effect* Effects::addEffect(const char* data, effect_function fcn) {
+  if (!data || !fcn) return nullptr;
   const Effect* effect = new (std::nothrow) Effect(data, fcn);  // never freed: effects stay registered
   if (!effect) return nullptr;
   if (!addEffect(effect)) {

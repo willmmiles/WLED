@@ -380,6 +380,7 @@ void releaseJSONBufferLock()
 // caller must provide large enough buffer for name (including SR extensions)! maxLen is (buffersize - 1)
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen)
 {
+  if (!src) { dest[0] = '\0'; return 0; }
   if (src == JSON_palette_names) {
     if (mode > WLED_CUSTOM_PALETTE_ID_BASE) {
       // usermod palette (IDs 201-255)
@@ -422,7 +423,6 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
   for (size_t i = 0; i < len; i++) {
     singleJsonSymbol = pgm_read_byte_near(src + i);
     if (singleJsonSymbol == '\0') break;
-    if (singleJsonSymbol == '@' && insideQuotes && qComma == mode) break; //stop when SR extension encountered
     switch (singleJsonSymbol) {
       case '"':
         insideQuotes = !insideQuotes;
@@ -443,7 +443,6 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
 }
 
 
-// extracts effect slider data (1st group after @)
 void checkSettingsPIN(const char* pin) {
   if (!pin) return;
   if (!correctPIN && millis() - lastEditTime < PIN_RETRY_COOLDOWN) return; // guard against PIN brute force

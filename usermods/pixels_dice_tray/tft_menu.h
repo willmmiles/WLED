@@ -294,7 +294,7 @@ class EffectMenu : public MenuBase {
       if (Contains(DIE_LED_MODES, mode)) {
         char lineBuffer[CHAR_WIDTH_BIG + 1];
         const wled::Effect *effect = wled::Effects::fromIndex(mode);
-        std::string_view effectName = effect ? effect->name() : std::string_view();
+        std::string_view effectName = effect ? effect->name() : "";
         snprintf(lineBuffer, sizeof(lineBuffer), "%.*s", (int)effectName.size(), effectName.data());
         tft.setTextColor(TFT_WHITE);
         tft.setCursor(0, 0);
@@ -308,7 +308,7 @@ class EffectMenu : public MenuBase {
       } else {
         char lineBuffer[CHAR_WIDTH_SMALL + 1];
         const wled::Effect *effect = wled::Effects::fromIndex(mode);
-        std::string_view effectName = effect ? effect->name() : std::string_view();
+        std::string_view effectName = effect ? effect->name() : "";
         snprintf(lineBuffer, sizeof(lineBuffer), "%.*s", (int)effectName.size(), effectName.data());
         tft.setTextColor(TFT_WHITE);
         tft.setCursor(0, 0);

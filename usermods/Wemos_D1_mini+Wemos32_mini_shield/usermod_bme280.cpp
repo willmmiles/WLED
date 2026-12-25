@@ -195,7 +195,7 @@ void userLoop() {
   u8x8.setCursor(2, 2);
   char lineBuffer[17];
   const wled::Effect *effect = wled::Effects::fromIndex(knownMode);
-  std::string_view effectName = effect ? effect->name() : std::string_view();
+  std::string_view effectName = effect ? effect->name() : "";
   snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)effectName.size(), effectName.data());
   u8x8.print(lineBuffer);
 

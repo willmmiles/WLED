@@ -289,7 +289,7 @@ class St7789DisplayUsermod : public Usermod {
         tft.setCursor(0, 144);
         char lineBuffer[tftcharwidth+1];
         const wled::Effect *effect = wled::Effects::fromIndex(knownMode);
-        std::string_view effectName = effect ? effect->name() : std::string_view();
+        std::string_view effectName = effect ? effect->name() : "";
         snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)effectName.size(), effectName.data());
         tft.print(lineBuffer);
 

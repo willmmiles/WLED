@@ -156,7 +156,7 @@ static int re_effectCmp(const void *ap, const void *bp) {
  */
 static size_t re_sliderLabel(uint8_t fx, unsigned slider, char *dest, size_t size) {
   const wled::Effect *effect = wled::Effects::fromIndex(fx);
-  std::string_view label = effect ? effect->sliderLabel(slider) : std::string_view();
+  std::string_view label = effect ? effect->sliderLabel(slider) : "";
   if (label == "!") label = wled::Effects::standardSliderLabel(slider);
   size_t length = std::min(label.size(), size - 1);
   snprintf_P(dest, size, PSTR("%.*s"), (int)length, label.data());
@@ -266,13 +266,13 @@ class RotaryEncoderUIUsermod : public Usermod {
     byte *re_initIndexArray(int numModes);
 
     /**
-     * Return an array of mode or palette names from the JSON string.
+     * Return an array of palette names from the JSON string.
      * They don't end in '\0', they end in '"'. 
      */
     const char **re_findModeStrings(const char json[], int numModes);
 
     /**
-     * Sort either the modes or the palettes using quicksort.
+     * Sort the palettes using quicksort.
      */
     void re_sortModes(const char **modeNames, byte *indexes, int count, int numSkip);
 
@@ -425,9 +425,13 @@ void RotaryEncoderUIUsermod::sortModesAndPalettes() {
   for (const wled::Effect *effect : wled::Effects::all()) { (void)effect; modes_count++; }
   DEBUG_PRINT(F("Sorting modes: ")); DEBUG_PRINTLN(modes_count);
   modes_sorted = (const wled::Effect **)malloc(sizeof(const wled::Effect *) * modes_count);
-  size_t position = 0;
-  for (const wled::Effect *effect : wled::Effects::all()) modes_sorted[position++] = effect;
-  qsort(modes_sorted + MODE_SORT_SKIP_COUNT, modes_count - MODE_SORT_SKIP_COUNT, sizeof(const wled::Effect *), re_effectCmp);
+  if (modes_sorted) {
+    size_t position = 0;
+    for (const wled::Effect *effect : wled::Effects::all()) modes_sorted[position++] = effect;
+    qsort(modes_sorted + MODE_SORT_SKIP_COUNT, modes_count - MODE_SORT_SKIP_COUNT, sizeof(const wled::Effect *), re_effectCmp);
+  } else {
+    modes_count = 0;  // out of memory: the encoder cannot change the effect
+  }
 
   DEBUG_PRINT(F("Sorting palettes: ")); DEBUG_PRINT(getPaletteCount()); DEBUG_PRINT('/'); DEBUG_PRINTLN(customPalettes.size());
   palettes_qstrings = re_findModeStrings(JSON_palette_names, getPaletteCount()); // allocates memory for all palette names
@@ -454,7 +458,7 @@ byte *RotaryEncoderUIUsermod::re_initIndexArray(int numModes) {
 }
 
 /**
- * Return an array of mode or palette names from the JSON string.
+ * Return an array of palette names from the JSON string.
  * They don't end in '\0', they end in '"'. 
  */
 const char **RotaryEncoderUIUsermod::re_findModeStrings(const char json[], int numModes) {
@@ -493,7 +497,7 @@ const char **RotaryEncoderUIUsermod::re_findModeStrings(const char json[], int n
 }
 
 /**
- * Sort either the modes or the palettes using quicksort.
+ * Sort the palettes using quicksort.
  */
 void RotaryEncoderUIUsermod::re_sortModes(const char **modeNames, byte *indexes, int count, int numSkip) {
   if (!modeNames) return;
@@ -592,7 +596,7 @@ void RotaryEncoderUIUsermod::loop()
     findCurrentEffectAndPalette();
   }
 
-  if (wled::Effects::indexOf(modes_sorted[effectCurrentIndex]) != effectCurrent || palettes_alpha_indexes[effectPaletteIndex] != effectPalette) {
+  if ((modes_count && wled::Effects::indexOf(modes_sorted[effectCurrentIndex]) != effectCurrent) || palettes_alpha_indexes[effectPaletteIndex] != effectPalette) {
     DEBUG_PRINTLN(F("Current mode or palette changed."));
     currentEffectAndPaletteInitialized = false;
   }
@@ -791,6 +795,7 @@ void RotaryEncoderUIUsermod::changeEffect(bool increase) {
   }
   display->updateRedrawTime();
 #endif
+  if (!modes_count) return;  // no effect list (out of memory)
   effectCurrentIndex = max(min((increase ? effectCurrentIndex+1 : effectCurrentIndex-1), (int)modes_count-1), 0);
   effectCurrent = wled::Effects::indexOf(modes_sorted[effectCurrentIndex]);
   stateChanged = true;

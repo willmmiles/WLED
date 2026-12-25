@@ -505,7 +505,7 @@ void FourLineDisplayUsermod::showCurrentEffectOrPalette(int inputEffPal, const c
       printedChars = extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1);
     } else {
       const wled::Effect *effect = wled::Effects::fromIndex(inputEffPal);
-      std::string_view effectName = effect ? effect->name() : std::string_view();
+      std::string_view effectName = effect ? effect->name() : "";
       printedChars = std::min(effectName.size(), sizeof(lineBuffer) - 1);
       snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)printedChars, effectName.data());
     }
