@@ -536,6 +536,9 @@ void WLED::setup()
   userSetup();
   UsermodManager::setup();
   DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
+#ifdef WLED_DEBUG
+  wled::Effects::reportInvalidStaticEffects();
+#endif
 
   if (needsCfgSave) serializeConfigToFS(); // usermods required new parameters; need to wait for strip to be initialised #4752
 

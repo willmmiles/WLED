@@ -422,6 +422,9 @@ namespace Effects {
   const Effect *addEffect(const Effect *effect);                   // adds a statically allocated effect; returns it, or nullptr on failure
   const Effect *addEffect(const char *data, effect_function fcn);  // adds an effect (data must stay valid); returns it, or nullptr on failure
   const char *standardSliderLabel(unsigned slider);                // label shown for a "!" slider
+#ifdef WLED_DEBUG
+  void reportInvalidStaticEffects();  // prints static usermod effects whose name breaks the naming rule (unchecked at compile time)
+#endif
 
   // Iterates the existing effects in index order: for (const Effect *effect : Effects::all())
   class Iterator {
@@ -439,6 +442,13 @@ namespace Effects {
   };
   inline Range all() { return Range{}; }
 }
+
+// Registers a usermod effect at compile time, in flash and without RAM (unlike Effects::addEffect()).
+// Use at namespace scope, e.g. REGISTER_EFFECT(myEffect, &mode_my_effect, _data_FX_MODE_MY_EFFECT);
+// Static effects take indices from 256 in link order, before effects added at runtime. The entry is constexpr,
+// so an initializer that is not a compile-time constant is a build error (not a fault at boot).
+// The naming rule can't be checked at compile time across translation units: debug builds report bad names.
+#define REGISTER_EFFECT(member_name, fcn, data) DYNARRAY_MEMBER(constexpr ::wled::Effect, effects, member_name, 00001) = ::wled::Effect(data, fcn)
 
 // A reference to an existing effect; never null.
 // Old code that holds an effect index keeps compiling where the meaning is preserved: assigning an index,

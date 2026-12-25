@@ -6,9 +6,14 @@ namespace wled {
 /*
  * Effect list
  * Core effects live in a table in flash (Effects::coreTable, see FX.cpp), indexed by FX_MODE_*.
- * Effects added at runtime (by usermods) are kept in a list in RAM, which allocates nothing unless
- * an effect is added. The list only grows, so an effect's index never changes while the firmware runs.
+ * Usermod effects registered with REGISTER_EFFECT() live in a dynamic array in flash, assembled by the
+ * linker (dynarray.h); they take indices from 256, in link order.
+ * Effects added at runtime (Effects::addEffect()) are kept in a list in RAM, which allocates nothing unless
+ * an effect is added; they follow the static usermod effects. The list only grows, so an effect's index
+ * never changes while the firmware runs.
  */
+
+DECLARE_DYNARRAY(Effect, effects);  // static usermod effects (REGISTER_EFFECT())
 
 // Runtime effect list; a function-local static so that it is constructed before first use
 static std::vector<const Effect*>& runtimeEffects() {
@@ -16,12 +21,31 @@ static std::vector<const Effect*>& runtimeEffects() {
   return list;
 }
 
-static constexpr EffectIndex RUNTIME_INDEX_BASE = EFFECT_INDEX_NONE + 1;  // index of the first runtime effect: after the core range and the reserved 255
+static constexpr EffectIndex USERMOD_INDEX_BASE = EFFECT_INDEX_NONE + 1;  // index of the first usermod effect: after the core range and the reserved 255
+
+// The static usermod effects (in flash). The dynarray markers are empty arrays, so the compiler treats any element
+// access through them as out of bounds and may fold the loads (to zero); the empty asm hides the pointers' origin.
+static inline const Effect* staticEffects() {
+  const Effect* first = DYNARRAY_BEGIN(effects);
+  __asm__("" : "+r"(first));
+  return first;
+}
+static inline size_t staticCount() {  // number of static usermod effects
+  const Effect* end = DYNARRAY_END(effects);
+  __asm__("" : "+r"(end));
+  return end - staticEffects();
+}
 
 // Returns the core effect in a table slot, or nullptr if that slot is empty
 static inline const Effect* coreEffect(size_t slot) {
   const Effect* effect = &Effects::coreTable.fx[slot];
   return effect->data ? effect : nullptr;
+}
+
+// Position of an address within an array of count Effects, or -1 (compared as integers: the arrays are unrelated objects)
+static inline int positionIn(const Effect* effect, const Effect* array, size_t count) {
+  uintptr_t address = reinterpret_cast<uintptr_t>(effect), start = reinterpret_cast<uintptr_t>(array);
+  return (address >= start && address < start + count * sizeof(Effect)) ? (address - start) / sizeof(Effect) : -1;
 }
 
 const Effect* Effects::fromIndex(EffectIndex index) {
@@ -32,27 +56,29 @@ const Effect* Effects::fromIndex(EffectIndex index) {
     }
     return nullptr;
   }
-  if (index == EFFECT_INDEX_NONE || index < RUNTIME_INDEX_BASE) return nullptr;  // reserved, or between the core table and the runtime effects
+  if (index < USERMOD_INDEX_BASE) return nullptr;  // between the core table and the usermod effects, or the reserved 255
+  size_t position = index - USERMOD_INDEX_BASE;
+  if (position < staticCount()) return &staticEffects()[position];
+  position -= staticCount();
   const auto& list = runtimeEffects();
-  size_t position = index - RUNTIME_INDEX_BASE;
   return position < list.size() ? list[position] : nullptr;
 }
 
 EffectIndex Effects::indexOf(const Effect* effect) {
-  // core effects: by position in the table (compared as integers: the table and effect may be unrelated objects)
-  uintptr_t address = reinterpret_cast<uintptr_t>(effect);
-  uintptr_t tableStart = reinterpret_cast<uintptr_t>(coreTable.fx);
-  if (address >= tableStart && address < tableStart + MODE_COUNT * sizeof(Effect)) return (address - tableStart) / sizeof(Effect);
+  int position = positionIn(effect, coreTable.fx, MODE_COUNT);
+  if (position >= 0) return position;
+  position = positionIn(effect, staticEffects(), staticCount());
+  if (position >= 0) return USERMOD_INDEX_BASE + position;
   const auto& list = runtimeEffects();
-  for (size_t position = 0; position < list.size(); position++) {
-    if (list[position] == effect) return RUNTIME_INDEX_BASE + position;
+  for (size_t i = 0; i < list.size(); i++) {
+    if (list[i] == effect) return USERMOD_INDEX_BASE + staticCount() + i;
   }
   return EFFECT_INDEX_NONE;
 }
 
 EffectIndex Effects::getHighestIndex() {
-  const auto& list = runtimeEffects();
-  return list.empty() ? MODE_COUNT - 1 : RUNTIME_INDEX_BASE + list.size() - 1;
+  size_t usermodCount = staticCount() + runtimeEffects().size();
+  return usermodCount == 0 ? MODE_COUNT - 1 : USERMOD_INDEX_BASE + usermodCount - 1;
 }
 
 const Effect* Effects::find(std::string_view name) {
@@ -67,15 +93,21 @@ const Effect* Effects::find(std::string_view name) {
   return nullptr;
 }
 
+// True if an effect may use this name: not empty, not an effect expression, and not used by another effect
+static bool isValidNewName(std::string_view name, const Effect* self = nullptr) {
+  if (name.empty() || EffectChange::fromExpression(name)) return false;
+  const Effect* existing = Effects::find(name);
+  return !existing || existing == self;
+}
+
 const Effect* Effects::addEffect(const Effect* effect) {
   if (!effect || !effect->data || !effect->fcn) return nullptr;
-  std::string_view name = effect->name();
-  if (name.empty() || EffectChange::fromExpression(name) || find(name)) {  // names identify effects: they must be unique and unambiguous
+  if (!isValidNewName(effect->name())) {  // names identify effects: they must be unique and unambiguous
     DEBUG_PRINTF_P(PSTR("WARNING: invalid or duplicate effect name, could not add effect: %s\n"), effect->data);
     return nullptr;
   }
   auto& list = runtimeEffects();
-  if (RUNTIME_INDEX_BASE + list.size() >= UINT16_MAX) {  // indices must fit an EffectIndex (and leave UINT16_MAX unused, so loops up to the highest index end)
+  if (USERMOD_INDEX_BASE + staticCount() + list.size() >= UINT16_MAX) {  // indices must fit an EffectIndex (and leave UINT16_MAX unused, so loops up to the highest index end)
     DEBUG_PRINTF_P(PSTR("WARNING: effect list full, could not add effect: %s\n"), effect->data);
     return nullptr;
   }
@@ -94,6 +126,16 @@ const Effect* Effects::addEffect(const char* data, effect_function fcn) {
   return effect;
 }
 
+#ifdef WLED_DEBUG
+void Effects::reportInvalidStaticEffects() {
+  // static usermod effects come from separate translation units, so their names can't be checked at compile time
+  for (size_t position = 0; position < staticCount(); position++) {
+    const Effect* effect = &staticEffects()[position];
+    if (!isValidNewName(effect->name(), effect)) DEBUG_PRINTF_P(PSTR("WARNING: static effect with an invalid or duplicate name: %s\n"), effect->data);
+  }
+}
+#endif
+
 const char* Effects::standardSliderLabel(unsigned slider) {
   switch (slider) {
     case 0:  return "FX Speed";
@@ -105,14 +147,17 @@ const char* Effects::standardSliderLabel(unsigned slider) {
   }
 }
 
-// Iteration: positions 0..MODE_COUNT-1 are core table slots (empty ones are skipped), then the runtime list
-// (whose indices start at RUNTIME_INDEX_BASE)
+// Iteration: positions 0..MODE_COUNT-1 are core table slots (empty ones are skipped), then the static usermod
+// effects, then the runtime list (indices from USERMOD_INDEX_BASE on)
 Effects::Iterator::Iterator(size_t position) : _position(position) {
   while (_position < MODE_COUNT && !coreEffect(_position)) ++_position;
 }
 
 const Effect* Effects::Iterator::operator*() const {
-  return (_position < MODE_COUNT) ? &coreTable.fx[_position] : runtimeEffects()[_position - MODE_COUNT];
+  if (_position < MODE_COUNT) return &coreTable.fx[_position];
+  size_t position = _position - MODE_COUNT;
+  if (position < staticCount()) return &staticEffects()[position];
+  return runtimeEffects()[position - staticCount()];
 }
 
 Effects::Iterator& Effects::Iterator::operator++() {
@@ -121,11 +166,11 @@ Effects::Iterator& Effects::Iterator::operator++() {
 }
 
 EffectIndex Effects::Iterator::index() const {
-  return (_position < MODE_COUNT) ? _position : RUNTIME_INDEX_BASE + (_position - MODE_COUNT);
+  return (_position < MODE_COUNT) ? _position : USERMOD_INDEX_BASE + (_position - MODE_COUNT);
 }
 
 Effects::Iterator Effects::Range::begin() const { return Iterator(0); }
-Effects::Iterator Effects::Range::end() const { return Iterator(MODE_COUNT + runtimeEffects().size()); }
+Effects::Iterator Effects::Range::end() const { return Iterator(MODE_COUNT + staticCount() + runtimeEffects().size()); }
 
 
 /*
