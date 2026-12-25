@@ -190,7 +190,7 @@ namespace Effects {
 for (EffectRef effect : Effects::all()) { … }
 ```
 
-`Effects::all()` returns a range whose iterator is separate from `EffectRef`: the iterator has an end, while `EffectRef` wraps. It dereferences to an `EffectRef`, visits existing effects in index order, and hides the storage ranges (core table skipping empty slots, then, after commit 10, the static usermod table, then the runtime list). The object input form iterates sub-ranges of it.
+`Effects::all()` returns a range whose iterator is separate from `EffectRef`: the iterator has an end, while `EffectRef` wraps. It dereferences to a `const Effect*` (which converts implicitly to `EffectRef`, so both `for (const Effect *e : …)` and `for (EffectRef e : …)` work) and has `index()`, visits existing effects in index order, and hides the storage ranges (core table skipping empty slots, then, after commit 10, the static usermod table, then the runtime list). The object input form iterates sub-ranges of it.
 
 ### `EffectChange`
 
