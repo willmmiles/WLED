@@ -23,10 +23,10 @@ Non-goal: surviving effect renames. A rename breaks saved state that refers to t
 
 ### Naming rule
 
-A name must not exactly equal a documented legacy `"fx"` string expression:
+A name must not be accepted by the legacy `"fx"` string parser (see `EffectChange`). The rule is defined by that parser, not by a separate list. Today that means the documented expressions:
 `r`, `~`, `~-`, `~N`, `~-N`, `w~N`, `w~-N`, a plain number, `X~Y~`, `X~Yr`.
 
-Names may start with `~` or with a lowercase letter; out-of-tree usermods do both. `Effects::addEffect()` enforces the rule and uniqueness. A compile-time check of core names is wanted, if it is feasible (see commit 5).
+Names may start with `~` or with a lowercase letter; out-of-tree usermods do both. `Effects::addEffect()` enforces the rule (`parseLegacy(name)` must fail) and uniqueness. If the parser can be `constexpr`, the same function drives the compile-time check of core names is wanted, if it is feasible (see commit 5).
 
 Previously undocumented inputs may change behaviour. For example, `"fx":"random"`, or any other string starting with `r`, was random only because the code checks `str[0] == 'r'`.
 
@@ -38,7 +38,7 @@ Previously undocumented inputs may change behaviour. For example, `"fx":"random"
 
 ## JSON API
 
-- **Output:** `"fx"` is always the effect **name**, in `/json/state` and in presets alike. This is a breaking change for clients that read `"fx"` as an integer. It is accepted for 17.0. The change is loud and consistent: there is no case where `"fx"` is a number for some effects and a string for others.
+- **Output:** written through the `EffectRef` JSON converter (see "JSON converters"), so every writer agrees. `"fx"` is always the effect **name**, in `/json/state` and in presets alike. This is a breaking change for clients that read `"fx"` as an integer. It is accepted for 17.0. The change is loud and consistent: there is no case where `"fx"` is a number for some effects and a string for others.
 - **Input to `"fx"`:**
   - number: an ordinal, full width. Usermod ordinals are valid for the current firmware.
   - string: an exact name lookup first. If no name matches, the existing legacy grammar (`~`, `~-`, `r`, ranges, `w~`).
@@ -52,8 +52,8 @@ Previously undocumented inputs may change behaviour. For example, `"fx":"random"
 
 ## Other interfaces
 
-- **UDP sync:** byte-wide. Effects with an ordinal above 254 are sent as 255, and the receiver keeps its own effect. Syncing usermod effects needs the new protocol, which is a separate work in progress.
-- **DMX/E1.31:** byte-wide, so it reaches core effects only.
+- **UDP sync:** byte-wide, through `EffectRef::coreOrdinal()`. Effects with an ordinal above 254 are sent as 255, and the receiver keeps its own effect. Syncing usermod effects needs the new protocol, which is a separate work in progress.
+- **DMX/E1.31:** byte-wide, through `coreOrdinal()` on output and core-only lookup on input, so it reaches core effects only.
 - **HTTP `FX=`:** parses the full ordinal width.
 - **XML reply `<fx>` (xml.cpp) and MQTT `/v`:** carry the full ordinal. They are not serialized state.
 - **pixelforge.htm:** compares the state's `fx` with a number (around line 1308); it changes in the same commit as the switch to names in output.
@@ -67,15 +67,42 @@ Every place that holds a reference to an effect uses one type, `EffectRef` (name
 - `<`, `<=`, `>`, `>=` against an ordinal (both operand orders) and against another `EffectRef`, comparing ordinals. No deprecation warning. They keep old range checks such as `if (effectCurrent >= MODE_COUNT) effectCurrent = 0;` compiling; with wrapping steps those checks are dead for core effects, and stepping forward into a usermod effect snaps back to 0, so those mods still never reach usermod effects, as today.
 - `++`, `--`, `+=`, `-=`, and `ref + n`, `n + ref`, `ref - n`: step `n` effects over effects that exist, wrapping around. Old code that wrote `effectCurrent + 1` and relied on `setMode()` to skip gaps gets the same result.
 - `a - b` between two `EffectRef`s: the signed number of steps from `b` to `a`, without wrapping, so `b + (a - b) == a`. Step order is ordinal order, so `a < b` exactly when `a - b < 0`. Counting walks the gaps, which is fine for its rare uses.
-- `->` for the `Effect`, and an explicit `.ordinal()`
+- `->` for the `Effect`, and an explicit `.ordinal()`: full width, valid within this build only
+- `.coreOrdinal()`: `uint8_t`, 255 when the effect is not a core effect. The only accessor byte-wide interfaces (UDP, DMX) use, so the "255 means keep your own effect" rule lives in one place and byte-wide code never touches `.ordinal()`.
 
-C++17 has no rewritten comparison candidates, so every mixed operator is written for both operand orders (or as a small template). `ref >= MODE_COUNT` converts `int` to `ordinal_t` (a standard conversion), which beats constructing an `EffectRef` from the `int` (a user-defined conversion), so mixed overloads are not ambiguous.
+`EffectRef` is **never null**: construction from a missing ordinal gives Solid, and holders never check for null. Lookups that can genuinely fail (name lookup for the array form, the duplicate check in `addEffect()`) return `std::optional<EffectRef>`, not a naked pointer, so each fallback to Solid is a visible choice at the call site.
+
+ESP8266 builds as C++17 (no rewritten comparison candidates) and ESP32 as C++20 or later (with them), so every mixed operator is written for both operand orders (or as a small template), and the operators must compile unambiguously under both standards: under C++20 a written candidate beats a rewritten one, so this holds, but build both platforms when changing them. `ref >= MODE_COUNT` converts `int` to `ordinal_t` (a standard conversion), which beats constructing an `EffectRef` from the `int` (a user-defined conversion), so mixed overloads are not ambiguous.
 
 It has **no implicit conversion to an integer**. Code that assigns, compares or steps keeps compiling. Code that stores an ordinal (`colNlT[0] = effectCurrent`, `uint8_t knownMode`), passes it where an integer is expected (`relativeChange()`), uses `%=`, or indexes an array with it fails to compile. Those are the uses that would silently truncate or misbehave above 255.
 
 In core code, prefer saying what is meant: [overlay.cpp:99](../../wled00/overlay.cpp#L99) `segment.mode > 0` becomes `!= FX_MODE_STATIC`.
 
 Varargs are not caught: GCC may accept the class in a printf argument list and print garbage. Check printf-style uses by hand (xml.cpp).
+
+### Iteration
+
+`Effects::all()`, and the ranges used by the object input form, use an iterator type that is separate from `EffectRef`: it has an end, while `EffectRef` wraps. The iterator dereferences to an `EffectRef`. It hides the storage ranges (core table skipping empty slots, then, after commit 10, the static usermod table, then the runtime list).
+
+### Names and metadata: `std::string_view`
+
+`Effect` returns `std::string_view` for its parts, sliced from `data` at the `@`: `name()`, and accessors for the metadata such as `slider(i)`. These replace `extractModeName()`/`extractModeSlider()` and their copy-into-buffer APIs. Comparing a name with a JSON string compares lengths first, which handles embedded NULs in JSON strings and keeps matching exact and case-sensitive. All targets build as C++17 or later (ESP8266 `-std=gnu++17`, ESP32 IDF 5 `-std=gnu++2a`/`2b`), so `std::string_view` and `std::optional` are available everywhere.
+
+## Effect selection: `EffectChange`
+
+Every `"fx"`-style input (JSON `"fx"`, HTTP `FX=`, IR and remote custom commands, presets) is parsed once into an `EffectChange` (name provisional), then applied per segment:
+
+- a small sum type: absolute (`EffectRef`), relative step (`±n`, with or without wrap), random, range (`X~Y~`, `X~Yr`, the object form), set (the array form)
+- `EffectRef apply(EffectRef current) const`: relative forms are relative to each segment's own effect, as today
+- parsing and applying are separate; `getVal()` no longer handles effects
+- the legacy-grammar part of the parser, `parseLegacy()`, also defines the naming rule
+
+## JSON converters
+
+ArduinoJson 6.18.1 (bundled) supports custom converters (`convertToJson`, `convertFromJson`, `canConvertFromJson`).
+
+- `convertToJson(EffectRef, JsonVariant)`: `root["fx"] = seg.mode;` serializes the same everywhere (state, presets, usermods such as auto_save). It writes the ordinal until commit 8, which changes only this converter (plus clients).
+- `convertFromJson(JsonVariantConst, EffectChange&)`: numbers, strings, arrays and objects are told apart in one place.
 
 ## Legacy C++ APIs
 
@@ -99,25 +126,25 @@ One PR for the whole sequence: the early commits only pay off at the end. Each c
 
 The PR description leads with the stability requirement (a preset naming "My Cool Effect" survives ordinal changes; widening the id to `uint16_t` cannot do that), and presents commits 1-7 as steps toward commit 8. Commit 8, the wire break, is the likeliest place for a reviewer to want to cut the sequence.
 
-1. **`Effect` table and `Effects` lookups.** Core table padded by ordinal with no `id`, runtime list, ordinal typedef, lookup by ordinal and by name, `Effects::getHighestIndex()`. Moves all callers, including the six registration usermods and the name and slider display usermods. Removes `getModeData`, `getModeCount`, `strip.addEffect`, `JSON_mode_names`, `extractModeName`/`extractModeSlider` by id, `getModeDataSrc`. Runtime ordinals still follow `MODE_COUNT`.
-2. **`EffectRef` for `Segment::mode` and `effectCurrent`.** `setMode()` takes an `EffectRef`; service, blend and transition code compare pointers. Fix the sites that stop compiling (nightlight `colNlT`, `relativeChange`, button `%=`, xml.cpp printf, usermod byte copies; overlay.cpp `mode > 0`).
-3. **Effect stepping through `Effects`.** JSON `~`, `~-`, `r` and ranges, plus button, IR and remote, step over existing effects. Fixes today's behaviour at RSVD gaps.
+1. **`Effect` table and `Effects` lookups.** Core table padded by ordinal with no `id`, runtime list, ordinal typedef, lookup by ordinal and by name, `Effects::getHighestIndex()`, `std::string_view` accessors for name and metadata. Moves all callers, including the six registration usermods and the name and slider display usermods. Removes `getModeData`, `getModeCount`, `strip.addEffect`, `JSON_mode_names`, `extractModeName`/`extractModeSlider` by id, `getModeDataSrc`. Runtime ordinals still follow `MODE_COUNT`.
+2. **`EffectRef` for `Segment::mode` and `effectCurrent`.** Includes `coreOrdinal()`, the iterator, `std::optional<EffectRef>` lookups and the JSON output converter (still writing the ordinal). `setMode()` takes an `EffectRef`; service, blend and transition code compare pointers. Fix the sites that stop compiling (nightlight `colNlT`, `relativeChange`, button `%=`, xml.cpp printf, usermod byte copies; overlay.cpp `mode > 0`).
+3. **`EffectChange`.** Parse once, apply per segment; the JSON input converter; HTTP `FX=`; button, IR and remote. `~`, `~-`, `r` and ranges step over existing effects, which fixes today's behaviour at RSVD gaps. Removes effect handling from `getVal()`.
 4. **Usermod ordinals start at 255, full width everywhere.** JSON `fx`, HTTP `FX=`, XML, MQTT, `/json/effects`/`fxdata`/`fxcount`; UDP sends 255 and the receiver keeps its effect; DMX reaches core effects only.
-5. **Naming rule and uniqueness** in `Effects::addEffect()`, with the compile-time check of core names if feasible (it probably needs the `_data_FX_*` strings declared `constexpr`); otherwise a boot-time check in debug builds.
-6. **Effect names accepted in `"fx"` input.** Name lookup first, the array and object forms, `r` only in its exact forms, names in IR and remote `"FX"`. Guard against embedded NULs in JSON strings when comparing names.
+5. **Naming rule and uniqueness** in `Effects::addEffect()`, using `parseLegacy()`, with the compile-time check of core names if feasible (it probably needs the `_data_FX_*` strings declared `constexpr`); otherwise a boot-time check in debug builds.
+6. **Effect names accepted in `"fx"` input.** `EffectChange` gains name lookup first, the array and object forms, and `r` only in its exact forms; IR and remote `"FX"` get names through the same parser.
 7. **The UI uses `/json/fxmap`**, added in the same commit as its first caller.
-8. **Effects serialized by name (breaking).** `serializeSegment()` emits the name in state and presets; the UI and pixelforge read names. Needs a changelog entry, a note for integration authors and a WLED-Docs PR.
+8. **Effects serialized by name (breaking).** The `EffectRef` output converter writes the name, in state and presets; the UI and pixelforge read names. Needs a changelog entry, a note for integration authors and a WLED-Docs PR.
 9. *(optional)* **Compatibility shim** for the removed C++ APIs.
 10. **Static usermod effect registration** (independent; described below).
 11. **Move usermods that register unconditionally** to static registration.
 
-### Stage 5: static usermod effect registration
+### Static usermod effect registration (commit 10)
 
 Lets usermods declare effects at compile time, so they live in flash and use no RAM, instead of calling `Effects::addEffect()` at runtime.
 
 - **Mechanism:** a `dynarray` of `Effect` objects, stored directly with no pointer indirection, so there is no extra flash or extra lookup. All registrations use one section key; their order is link order.
 - **Padding:** every entry has the same type (8 bytes, 4-byte alignment), so the linker packs them with no gaps. The begin sentinel has the same alignment. Check the map file once, on Xtensa and on RISC-V.
-- **Initialization:** the registration macro declares each entry `constexpr` together with the section attribute. C++17 has no `constinit`, and an object in flash rodata that falls back to dynamic initialization would fault at startup. With `constexpr`, that becomes a compile error.
+- **Initialization:** the registration macro declares each entry `constexpr` together with the section attribute. ESP8266 builds as C++17, which has no `constinit`, and an object in flash rodata that falls back to dynamic initialization would fault at startup. With `constexpr`, that becomes a compile error.
 - **Ordinals:** 255 + position in the `dynarray`. Runtime effects move up to follow these.
 - **Iteration:** three ranges, in order: the core table (skipping empty slots), the usermod `dynarray`, then the runtime list.
 - **Duplicate names:** not checked at compile time, because the entries come from separate translation units. A usermod effect may override a core effect with the same name:
@@ -127,7 +154,11 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 - **Usermods:** in-tree usermods that register unconditionally can move from `addEffect()` to static registration. Temperature keeps runtime registration.
 - **Possible extra (not required):** remove the runtime list with weak-symbol tricks when nothing calls `addEffect()`.
 
+## Related work
+
+- Palettes have the same shape (byte `effectPalette`, unstable custom palette ids, `"pal"` accepting `~`/`r`). Out of scope; see the adjacent upstream PR #6094. `EffectRef`/`EffectChange` may serve as a template later.
+
 ## Open questions
 
-- Compile-time check of core names: how feasible is it (commit 5)?
+- Compile-time check of core names: how feasible is it (commit 5)? Can `parseLegacy()` be `constexpr` over `std::string_view`?
 - Name lookup order between static usermod effects and runtime effects, if both can override.
