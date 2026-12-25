@@ -1249,7 +1249,7 @@ class WS2812FX {
     const char *getModeData(wled::EffectRef effect) const { return effect->data; }
     [[deprecated("use Effects::fromIndex()")]]
     const char **getModeDataSrc();  // data of every index up to the highest one; valid until the next call (kept in RAM)
-    [[deprecated("use Effects::addEffect(); the returned index can exceed 255 (storing it in a byte selects Solid); EFFECT_INDEX_NONE on failure")]]
+    [[deprecated("use Effects::addEffect(); the returned index can exceed 255 (storing it in a byte truncates it, which can select an unrelated effect); EFFECT_INDEX_NONE on failure")]]
     wled::EffectIndex addEffect(uint8_t id, wled::effect_function fcn, const char *data);  // id is ignored: indices are assigned
 
     inline uint8_t getBrightness() const    { return _brightness16 >> 8; } // returns current strip brightness
