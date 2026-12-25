@@ -279,7 +279,7 @@ It defines how the effect is to be interacted with in the UI:
 ```cpp
 static const char _data_FX_MODE_DIFFUSIONFIRE[] PROGMEM = "Diffusion Fire@!,Spark rate,Diffusion Speed,Turbulence,,Use palette;;Color;;2;pal=35";
 ```
-This metadata string is passed into `wled::Effects::addEffect()` and parsed by WLED to determine how your effect appears and behaves in the UI. 
+This metadata string is passed to `REGISTER_EFFECT()` and parsed by WLED to determine how your effect appears and behaves in the UI. 
 The string follows the syntax of `<Effect Parameters>;<Colors>;<Palette>;<Flags>;<Defaults>`, where Effect Parameters are specified by a comma-separated list.
 The values for Effect Parameters will always follow the convention in the table below:
 
@@ -432,40 +432,39 @@ static const char _data_FX_MODE_SINELON_RAINBOW[] PROGMEM = "Sinelon Rainbow@!,T
 Refer to the section above for guidance on understanding metadata strings.
 
 
-### The UserFxUsermod Class
+### Registering the Effects and the UserFxUsermod Class
 
-The `UserFxUsermod` class registers the `mode_diffusionfire` effect with WLED. This section starts right after the effect function and metadata string, and is responsible for making the effect usable in the WLED interface:
+Right after the effect functions and metadata strings, each effect is registered with WLED, and the `UserFxUsermod` class makes the file a usermod:
 ```cpp
+REGISTER_EFFECT(effect_mode_diffusionfire, &mode_diffusionfire, _data_FX_MODE_DIFFUSIONFIRE);
+
+////////////////////////////////////////
+//  add your effect function(s) here  //
+////////////////////////////////////////
+
+// REGISTER_EFFECT(effect_mode_your_effect, &mode_your_effect, _data_FX_MODE_YOUR_EFFECT);
+// REGISTER_EFFECT(effect_mode_your_effect2, &mode_your_effect2, _data_FX_MODE_YOUR_EFFECT2);
+// REGISTER_EFFECT(effect_mode_your_effect3, &mode_your_effect3, _data_FX_MODE_YOUR_EFFECT3);
+
 class UserFxUsermod : public Usermod {
  private:
  public:
-  void setup() override {
-    wled::Effects::addEffect(_data_FX_MODE_DIFFUSIONFIRE, &mode_diffusionfire);
-
-    ////////////////////////////////////////
-    //  add your effect function(s) here  //
-    ////////////////////////////////////////
-
-    // the effect's index is assigned when adding the effect
-
-    // wled::Effects::addEffect(_data_FX_MODE_YOUR_EFFECT, &mode_your_effect);
-    // wled::Effects::addEffect(_data_FX_MODE_YOUR_EFFECT2, &mode_your_effect2);
-    // wled::Effects::addEffect(_data_FX_MODE_YOUR_EFFECT3, &mode_your_effect3);
-  }
+  void setup() override {}  // the effects are registered at compile time (REGISTER_EFFECT, above)
   void loop() override {} // nothing to do in the loop
   uint16_t getId() override { return USERMOD_ID_USER_FX; }
 };
 ```
-* The first line declares a new class called UserFxUsermod. It inherits from `Usermod`, which is the base class WLED uses for any pluggable user-defined modules.
-  * This makes UserFxUsermod a valid WLED extension that can hook into `setup()`, `loop()`, and other lifecycle events.
-* The `void setup()` function runs once when WLED initializes the usermod.
-  * It's where you should register your effects, initialize hardware, or do any other setup logic.
-  * `override` ensures that this matches the Usermod base class definition.
-* The `wled::Effects::addEffect` line is an important one that registers the custom effect so WLED knows about it.
-  * `_data_FX_MODE_DIFFUSIONFIRE`: Metadata string stored in PROGMEM, describing the effect name and UI fields (like sliders).
+* The `REGISTER_EFFECT` line is an important one that registers the custom effect so WLED knows about it.
+  * `effect_mode_diffusionfire`: a name for the registration entry; it must be unique within the file.
   * `&mode_diffusionfire`: Pointer to the effect function.
-  * WLED assigns the effect's index in the effect list; it returns a pointer to the registered effect, or `nullptr` if it could not be added.
+  * `_data_FX_MODE_DIFFUSIONFIRE`: Metadata string stored in PROGMEM, describing the effect name and UI fields (like sliders).
+  * The effect is registered at compile time: it is stored in flash and uses no RAM. WLED assigns the effect's index in the effect list.
   * After this, your custom effect shows up in the WLED effects list.
+  * An effect that should only exist under some condition (for example, when a sensor is found) can instead be added at runtime with `wled::Effects::addEffect(_data_FX_MODE_..., &mode_...)` in `setup()`.
+* The class declares a new class called UserFxUsermod. It inherits from `Usermod`, which is the base class WLED uses for any pluggable user-defined modules.
+  * This makes UserFxUsermod a valid WLED extension that can hook into `setup()`, `loop()`, and other lifecycle events.
+* The `void setup()` function runs once when WLED initializes the usermod. It's where you would initialize hardware or do any other setup logic; this usermod has none.
+  * `override` ensures that this matches the Usermod base class definition.
 * The `loop()` function remains empty because this usermod doesn’t need to do anything continuously. WLED still calls this every main loop, but nothing is done here.
   * If your usermod had to respond to input or update state, you'd do it here.
 * The last part returns a unique ID constant used to identify this usermod.
@@ -487,7 +486,7 @@ REGISTER_USERMOD(user_fx);
 So now let's say that you wanted add the effects  "Diffusion Fire" and "Sinelon" through this same Usermod file:
 * Navigate to [the code for Sinelon](https://github.com/wled/WLED/blob/7b0075d3754fa883fc1bbc9fbbe82aa23a9b97b8/wled00/FX.cpp#L3110).
 * Copy this code, and place it below the metadata string for Diffusion Fire.  Be sure to get the metadata string as well--and to name it something different than what's already inside the core WLED code.  (Refer to the metadata String section above for more information.)
-* Register the effect using the `addEffect` function in the Usermod class. It returns `nullptr` (and the effect is not added) if the name is empty, is already used by another effect, or looks like an effect expression such as `12`, `~` or `r`.
+* Register the effect with a `REGISTER_EFFECT` line next to the others. The effect's name must not be empty, already used by another effect, or look like an effect expression such as `12`, `~` or `r` (a debug build reports such names at boot; `wled::Effects::addEffect()` returns `nullptr` for them).
 * Compile the code!
 
 ## Compiling

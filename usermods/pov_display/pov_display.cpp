@@ -38,6 +38,9 @@ void mode_pov_image(void) {
   return;
 }
 
+// Effects registered at compile time (in flash, no RAM); their indices follow link order
+REGISTER_EFFECT(effect_mode_pov_image, &mode_pov_image, _data_FX_MODE_POV_IMAGE);
+
 class PovDisplayUsermod : public Usermod {
 protected:
   bool enabled = false; //WLEDMM
@@ -50,8 +53,8 @@ public:
     : enabled(enabled) , _name(name) {}
   
   void setup() override {
-    wled::Effects::addEffect(_data_FX_MODE_POV_IMAGE, &mode_pov_image);
     //initDone removed (unused)
+    // the effect is registered at compile time (REGISTER_EFFECT, above)
   }
 
 
