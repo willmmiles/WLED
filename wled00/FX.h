@@ -18,6 +18,7 @@
 
 #include <vector>
 #include <string_view>
+#include <optional>
 #include "wled.h"
 #include "colors.h"
 #ifdef WLED_DEBUG
@@ -503,6 +504,42 @@ static_assert(std::is_trivially_copyable<EffectRef>::value, "Segment is copied w
 
 // JSON output: an effect is written as its index
 inline bool convertToJson(const EffectRef &effect, JsonVariant dst) { return dst.set(effect.index()); }
+
+// A change of effect, parsed once from an input ("fx" in JSON, FX= over HTTP, ...) and then applied to each
+// segment: relative forms step from the segment's own effect, random forms draw for each segment.
+// Effect expressions (fromExpression()):
+//   r            a random effect
+//   ~  ~-        the next / previous effect, wrapping around (also w~, w~-)
+//   ~N  ~-N      N effects forward / back, stopping at the last / first effect
+//   w~N  w~-N    as ~N / ~-N, but at the last / first effect, jump to the other end
+//   N            the effect at index N (see Effects::fromIndex())
+//   X~Yr         a random effect with index X..Y
+//   X~Y<step>    one of the steps above, confined to the effects with index X..Y; from outside that range,
+//                stepping forward gives its first effect, backward its last
+// Steps and random selection only consider existing effects, in index order.
+class EffectChange {
+  enum class Kind : uint8_t { None, Absolute, Step, Random };
+  enum class StepMode : uint8_t { Cycle, Stop, WrapAtEnd };  // ~ (wraps), ~N (stops at the ends), w~N (jumps at the ends)
+  Kind _kind = Kind::None;
+  StepMode _stepMode = StepMode::Cycle;
+  bool _inRange = false;           // Step, Random: confined to [_first, _last]
+  int _steps = 0;                  // Step: signed number of steps (0: no change)
+  EffectIndex _index = 0;          // Absolute: effect index
+  EffectIndex _first = 0, _last = 0;
+ public:
+  constexpr EffectChange() = default;  // no change
+  static EffectChange absolute(EffectIndex index);        // the effect at an index (index rule)
+  static EffectChange random();                           // a random effect
+  static std::optional<EffectChange> fromExpression(std::string_view str);  // an effect expression; nullopt if str is not one
+  static EffectChange fromString(std::string_view str);   // any string input: "" is no change, an expression, else Solid
+  bool isNone() const { return _kind == Kind::None; }
+  EffectRef apply(EffectRef current) const;               // the effect this change selects for a segment showing current
+};
+
+// JSON input: a non-negative number selects by index, a string goes through EffectChange::fromString();
+// anything else (missing, null, negative, float, bool) is no change
+void convertFromJson(JsonVariantConst src, EffectChange &dst);
+bool canConvertFromJson(JsonVariantConst src, const EffectChange &);
 
 } // namespace wled
 
