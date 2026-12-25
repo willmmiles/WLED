@@ -113,7 +113,7 @@ static const char _data_FX_MODE_PSCOMET[] PROGMEM = "PS Comet@Falling Speed,Come
 class PSCometUsermod : public Usermod {
  public:
   void setup() override {
-    strip.addEffect(255, &mode_pscomet, _data_FX_MODE_PSCOMET);
+    wled::Effects::addEffect(_data_FX_MODE_PSCOMET, &mode_pscomet);
   }
 
   void loop() override {}

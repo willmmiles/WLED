@@ -178,7 +178,9 @@ void userLoop() {
   // Third row with mode name
   tft.setCursor(1, 68);
   char lineBuffer[tftcharwidth+1];
-  extractModeName(knownMode, JSON_mode_names, lineBuffer, tftcharwidth);
+  const wled::Effect *effect = wled::Effects::fromIndex(knownMode);
+  std::string_view effectName = effect ? effect->name() : "";
+  snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)effectName.size(), effectName.data());
   tft.print(lineBuffer);
 
   // Fourth row with palette name

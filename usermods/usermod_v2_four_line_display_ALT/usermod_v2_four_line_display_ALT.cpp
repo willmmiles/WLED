@@ -336,7 +336,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
     if (displayTurnedOff) needRedraw = true;
     else {
       if (knownPalette != effectPalette) { showCurrentEffectOrPalette(effectPalette, JSON_palette_names, 2); knownPalette = effectPalette; }
-      if (knownMode    != effectCurrent) { showCurrentEffectOrPalette(effectCurrent, JSON_mode_names, 3); knownMode = effectCurrent; }
+      if (knownMode    != effectCurrent) { showCurrentEffectOrPalette(effectCurrent, nullptr, 3); knownMode = effectCurrent; }
       lastRedraw = now;
       return;
     }
@@ -394,7 +394,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
   showCurrentEffectOrPalette(knownPalette, JSON_palette_names, 2); //Palette info
 
   // Fourth row
-  showCurrentEffectOrPalette(knownMode, JSON_mode_names, 3); //Effect Mode info
+  showCurrentEffectOrPalette(knownMode, nullptr, 3); //Effect Mode info
 }
 
 void FourLineDisplayUsermod::updateBrightness() {
@@ -489,6 +489,7 @@ void FourLineDisplayUsermod::drawArrow() {
 
 //Display the current effect or palette (desiredEntry)
 // on the appropriate line (row).
+// qstring: the palette names (JSON_palette_names), or nullptr for an effect (inputEffPal is its index)
 void FourLineDisplayUsermod::showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row) {
 #if defined(ARDUINO_ARCH_ESP32) && defined(FLD_ESP32_USE_THREADS)
   unsigned long now = millis();
@@ -498,8 +499,16 @@ void FourLineDisplayUsermod::showCurrentEffectOrPalette(int inputEffPal, const c
   char lineBuffer[MAX_JSON_CHARS];
   if (overlayUntil == 0) {
     lockRedraw = true;
-    // Find the mode name in JSON
-    unsigned printedChars = extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1);
+    unsigned printedChars;
+    if (qstring) {
+      // Find the palette name in JSON
+      printedChars = extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1);
+    } else {
+      const wled::Effect *effect = wled::Effects::fromIndex(inputEffPal);
+      std::string_view effectName = effect ? effect->name() : "";
+      printedChars = std::min(effectName.size(), sizeof(lineBuffer) - 1);
+      snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)printedChars, effectName.data());
+    }
     if (lineBuffer[0]=='*' && lineBuffer[1]==' ') {
       // remove "* " from dynamic palettes
       for (unsigned i=2; i<=printedChars; i++) lineBuffer[i-2] = lineBuffer[i]; //include '\0'

@@ -276,7 +276,7 @@ void handleDMXData(uint16_t uni, uint16_t dmxChannels, uint8_t* e131_data, uint8
           if (dataLen < dmxEffectChannels + dataOffset)
             return;
 
-          if (e131_data[dataOffset+1] < strip.getModeCount())
+          if (e131_data[dataOffset+1] <= wled::Effects::getHighestIndex())
             if (e131_data[dataOffset+1] != seg.mode)      seg.setMode(   e131_data[dataOffset+1]);
           if (e131_data[dataOffset+2]   != seg.speed)     seg.speed     = e131_data[dataOffset+2];      
           if (e131_data[dataOffset+3]   != seg.intensity) seg.intensity = e131_data[dataOffset+3];

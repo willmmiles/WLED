@@ -133,10 +133,14 @@ class PixelsDiceTrayUsermod : public Usermod {
     // "E (1513) wifi:Error! Should enable WiFi modem sleep when both WiFi and Bluetooth are enabled!!!!!!"
     noWifiSleep = false;
 
-    // Get the mode indexes that the effects are registered to.
-    FX_MODE_SIMPLE_D20 = strip.addEffect(255, &simple_roll, _data_FX_MODE_SIMPLE_DIE);
-    FX_MODE_PULSE_D20 = strip.addEffect(255, &pulse_roll, _data_FX_MODE_PULSE_DIE);
-    FX_MODE_CHECK_D20 = strip.addEffect(255, &check_roll, _data_FX_MODE_CHECK_DIE);
+    // Get the mode indexes that the effects are registered to (EFFECT_INDEX_NONE if registration failed).
+    auto addEffect = [](const char *data, wled::effect_function fcn) -> uint8_t {
+      const wled::Effect *effect = wled::Effects::addEffect(data, fcn);
+      return effect ? wled::Effects::indexOf(effect) : wled::EFFECT_INDEX_NONE;
+    };
+    FX_MODE_SIMPLE_D20 = addEffect(_data_FX_MODE_SIMPLE_DIE, &simple_roll);
+    FX_MODE_PULSE_D20 = addEffect(_data_FX_MODE_PULSE_DIE, &pulse_roll);
+    FX_MODE_CHECK_D20 = addEffect(_data_FX_MODE_CHECK_DIE, &check_roll);
     DIE_LED_MODES = {FX_MODE_SIMPLE_D20, FX_MODE_PULSE_D20, FX_MODE_CHECK_D20};
 
     // Start a background task scanning for dice.

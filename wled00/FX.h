@@ -17,6 +17,7 @@
 #define WS2812FX_h
 
 #include <vector>
+#include <string_view>
 #include "wled.h"
 #include "colors.h"
 #ifdef WLED_DEBUG
@@ -372,6 +373,66 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_XMASTWINKLE            222
 
 #define MODE_COUNT                     223
+
+namespace wled {
+
+// Effect list
+// An effect is identified by its name. Its index is its position in the effect list: core effects
+// (0..MODE_COUNT-1) keep their index across builds; effects added at runtime follow them and are only
+// valid within one firmware build. Numeric interfaces carry the index; everything else should hold a
+// pointer to the effect.
+using EffectIndex = uint16_t;
+constexpr EffectIndex EFFECT_INDEX_NONE = 255;  // reserved: never names an effect
+
+typedef void (*effect_function)();  // effect render function
+
+// An effect: its render function and its metadata in flash
+// Metadata format: "Name@sliders;colors;palette;flags;defaults" (see https://kno.wled.ge/interfaces/json-api/#effect-metadata)
+struct Effect {
+  const char *data;     // name and metadata
+  effect_function fcn;  // render function
+
+  constexpr Effect() : data(nullptr), fcn(nullptr) {}  // empty core table slot
+  constexpr Effect(const char *data_, effect_function fcn_) : data(data_), fcn(fcn_) {}
+
+  std::string_view name() const;                        // effect name (up to the '@')
+  std::string_view sliderLabel(unsigned slider) const;  // slider label as written: "!" for the standard label, "" if the slider is unused
+  int defaultValue(std::string_view key) const;         // default from the last metadata section (e.g. "sx", "m12"), or -1 if none
+};
+
+namespace Effects {
+  // The core effect table, indexed by FX_MODE_*: built at compile time, in flash; empty slots have no data
+  struct CoreTable {
+    Effect fx[MODE_COUNT];
+    constexpr void add(uint8_t id, effect_function fcn, const char *data) { fx[id] = Effect(data, fcn); }  // fills a slot (table construction)
+  };
+  extern const CoreTable coreTable;            // internal: defined in FX.cpp
+
+  const Effect *fromIndex(EffectIndex index);  // effect at an index; a missing core index gives the next core effect; nullptr if none
+  EffectIndex indexOf(const Effect *effect);   // index of an effect in the list
+  EffectIndex getHighestIndex();               // highest index in use
+  const Effect *addEffect(const Effect *effect);                   // adds a statically allocated effect; returns it, or nullptr if the list is full
+  const Effect *addEffect(const char *data, effect_function fcn);  // adds an effect (data must stay valid); returns it, or nullptr on failure
+  const char *standardSliderLabel(unsigned slider);                // label shown for a "!" slider
+
+  // Iterates the existing effects in index order: for (const Effect *effect : Effects::all())
+  class Iterator {
+    size_t _position;  // core table position, then runtime list position after MODE_COUNT
+  public:
+    explicit Iterator(size_t position);  // positions on the first existing effect at or after position
+    const Effect *operator*() const;
+    Iterator &operator++();
+    bool operator!=(const Iterator &other) const { return _position != other._position; }
+    EffectIndex index() const;            // index of the current effect
+  };
+  struct Range {
+    Iterator begin() const;
+    Iterator end() const;
+  };
+  inline Range all() { return Range{}; }
+}
+
+} // namespace wled
 
 
 #define TRANSITION_FADE            0x00  // universal
@@ -843,14 +904,6 @@ class Segment {
 
 // main "strip" class (108 bytes)
 class WS2812FX {
-  typedef void (*mode_ptr)(); // pointer to mode function
-  typedef struct ModeData {
-    uint8_t     _id;   // mode (effect) id
-    mode_ptr    _fcn;  // mode (effect) function
-    const char *_data; // mode (effect) name and its UI control data
-    ModeData(uint8_t id, void (*fcn)(void), const char *data) : _id(id), _fcn(fcn), _data(data) {}
-  } mode_data_t;
-
   public:
 
     WS2812FX() :
@@ -880,7 +933,6 @@ class WS2812FX {
       _isOffRefreshRequired(false),
       _hasWhiteChannel(false),
       _triggered(false),
-      _modeCount(MODE_COUNT),
       _segment_index(0),
       _mainSegment(0),
       customMappingSize(0),
@@ -894,7 +946,6 @@ class WS2812FX {
       p_free(_pixels);
       p_free(_pixelCCT); // just in case
       d_free(customMappingTable);
-      _customModes.clear();
       _segments.clear();
 #ifndef WLED_DISABLE_2D
       panel.clear();
@@ -976,7 +1027,6 @@ class WS2812FX {
     uint8_t getFirstSelectedSegId() const;
     uint8_t getLastActiveSegmentId() const;
     uint8_t getActiveSegsLightCapabilities(bool selectedOnly = false) const;
-    uint8_t addEffect(uint8_t id, mode_ptr mode_fn, const char *mode_name);         // add effect to the list - mode_name must point to PROGMEM; defined in FX.cpp;
 
     inline uint8_t getBrightness() const    { return _brightness16 >> 8; } // returns current strip brightness
     inline uint16_t getBrightness16() const { return _brightness16; }
@@ -985,7 +1035,6 @@ class WS2812FX {
     inline uint8_t getCurrSegmentId() const { return _segment_index; }    // returns current segment index (only valid while strip.isServicing())
     inline uint8_t getMainSegmentId() const { return _mainSegment; }      // returns main segment index
     inline uint8_t getTargetFps() const     { return _targetFps; }        // returns rough FPS value for las 2s interval
-    inline uint8_t getModeCount() const     { return _modeCount; }        // returns number of registered modes/effects
 
     uint16_t getLengthPhysical() const;
     uint16_t getLengthTotal() const; // will include virtual/nonexistent pixels in matrix
@@ -1016,9 +1065,6 @@ class WS2812FX {
       #endif
     } // ignores mapping table
     inline uint32_t getLastShow() const             { return _lastShow; }                 // returns millis() timestamp of last strip.show() call
-
-    const char *getModeData(unsigned id = 0) const;
-    const char **getModeDataSrc();
 
     Segment&        getSegment(unsigned id);
     inline Segment& getFirstSelectedSeg() { return _segments[getFirstSelectedSegId()]; }  // returns reference to first segment that is "selected"
@@ -1090,16 +1136,6 @@ class WS2812FX {
     bool _hasWhiteChannel ;
     bool _triggered;
 
-    struct CustomMode {
-      uint8_t     id;
-      mode_ptr    fcn;
-      const char *data;
-    };
-    mode_ptr getModeFn(unsigned id) const;
-
-    uint8_t                 _modeCount;
-    std::vector<CustomMode> _customModes; // only populated when usermods call addEffect(); built-in modes live in PROGMEM
-
     uint8_t _segment_index;
     uint8_t _mainSegment;
 
@@ -1112,7 +1148,6 @@ class WS2812FX {
     friend class Segment;
 };
 
-extern const char JSON_mode_names[];
 extern const char JSON_palette_names[];
 
 #endif

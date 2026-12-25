@@ -288,7 +288,9 @@ class St7789DisplayUsermod : public Usermod {
         tft.setTextColor(TFT_CYAN);
         tft.setCursor(0, 144);
         char lineBuffer[tftcharwidth+1];
-        extractModeName(knownMode, JSON_mode_names, lineBuffer, tftcharwidth);
+        const wled::Effect *effect = wled::Effects::fromIndex(knownMode);
+        std::string_view effectName = effect ? effect->name() : "";
+        snprintf_P(lineBuffer, sizeof(lineBuffer), PSTR("%.*s"), (int)effectName.size(), effectName.data());
         tft.print(lineBuffer);
 
         // palette name
