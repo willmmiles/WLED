@@ -4,29 +4,37 @@ Working notes for the `fx-names` branch. It is rebuilt from upstream `main` and 
 
 ## Goals
 
-- Saved effect state (`/json/state`, presets) stays valid across firmware builds. If a preset is saved with usermod effect "My Cool Effect", it still loads after usermod ordinals change.
-- Internal code refers to effects through `EffectRef` and the `Effects` library functions. Numeric ordinals are only for interfaces that need a number.
+- Saved effect state (`/json/state`, presets) stays valid across firmware builds. If a preset is saved with usermod effect "My Cool Effect", it still loads after the usermod effect's index changes.
+- Internal code refers to effects through `EffectRef` and the `Effects` library functions. Numeric indices are only for interfaces that need a number.
 - The effect count is limited only by flash.
 
 Non-goal: surviving effect renames. A rename breaks saved state that refers to the effect, and there is no alias table.
 
 ## Identity
 
-- Every effect has a **name** and an **ordinal**.
-- Names are unique and matched case-sensitively. Whitespace is an ordinary character.
-- Ordinals 0-254 are core effects and stable across builds. **255 is reserved and never names an effect**: today it already means "no effect" (`addEffect()` returns it on failure, [FX.cpp:11606-11623](../../wled00/FX.cpp#L11606-L11623)), and byte-wide interfaces use it as "not a core effect". Ordinals 256 and up belong to usermod effects; they are unique within one firmware build only.
-- Ordinals are not stored in `Effect`. They come from where the effect is stored:
-  - core: index in the core table
+- Every effect has a **name** and an **index**.
+- The **name** is the effect's identity. Names are unique and matched case-sensitively; whitespace is an ordinary character.
+- The **index** is the effect's position in the effect list: the index into `/json/effects`, the number that numeric interfaces carry, and what code and docs have called the "effect id" or "mode" until now. It is positional, so it is only as stable as the list:
+  - **0-254: core effects.** Stable across builds.
+  - **255: reserved.** Never names an effect. Today it already means "no effect" (`addEffect()` returns it on failure, [FX.cpp:11606-11623](../../wled00/FX.cpp#L11606-L11623)), and byte-wide interfaces use it as "not a core effect".
+  - **256 and up: usermod effects.** Unique within one firmware build only.
+- Indices are not stored in `Effect`; they come from where the effect is stored:
+  - core: position in the core table
   - static usermod effects (commit 10): 256 + position in the usermod `dynarray`
-  - runtime effects (`Effects::addEffect()`): the next ordinals, by position in the runtime list
-- The width of the ordinal type is deliberately left open; use a typedef (`ordinal_t` below). Every API that accepts a number parses the full ordinal width, as long as that doesn't break its parser.
+  - runtime effects (`Effects::addEffect()`): the next indices, by position in the runtime list. The list only grows, so an effect's index never changes while the firmware runs.
+- The index type is `EffectIndex`; its width is deliberately left open (expected `uint16_t`). Every API that accepts a number parses the full width, as long as that doesn't break its parser.
 
-### Ordinal rule
+### Index rule
 
-Used by JSON numbers, the `N` expression, and `EffectRef`'s construction from an ordinal:
+How an index selects an effect. Used by JSON numbers, the `N` expression, `Effects::fromIndex()` and `EffectRef`'s construction from an integer:
 
-- 0-254 naming a missing core effect (a gap, or a trimmed trailing slot): the next existing **core** effect; Solid if there is none. This matches today's `setMode()` ([FX_fcn.cpp:723-724](../../wled00/FX_fcn.cpp#L723-L724)) without crossing into the build-dependent usermod range.
-- 255, or a usermod ordinal beyond the highest: Solid.
+| Index | Result |
+|---|---|
+| names an existing effect | that effect |
+| 0-254, missing (a gap, or a trimmed trailing slot) | the next existing **core** effect; none if there is no later core effect |
+| 255, or beyond the highest usermod index | none |
+
+"None" is `nullptr` from `Effects::fromIndex()`, and Solid for `EffectRef`. The gap behaviour matches today's `setMode()` ([FX_fcn.cpp:723-724](../../wled00/FX_fcn.cpp#L723-L724)) without crossing into the build-dependent usermod range.
 
 ### Naming rule
 
@@ -38,95 +46,174 @@ Previously undocumented inputs may change behaviour. For example, `"fx":"random"
 
 ## Storage
 
-- **Core:** the explicit `constexpr` table in FX.cpp (upstream already builds one, `createBuiltinFXTable()`, [FX.cpp:11304-11571](../../wled00/FX.cpp#L11304-L11571), as separate `data`/`fn` arrays; it becomes one array of `Effect`), padded to `MODE_COUNT` with empty slots (`data == nullptr`) and indexed by ordinal. Removing `Effect::id` saves more flash than the empty slots cost, about 900 B compared with `fx-management-v2`. Trailing empty slots can be trimmed at compile time. The table becomes `extern` (today it is file-local `static`), so `EffectRef` can name Solid in a `constexpr` initializer.
+- **Core:** the explicit `constexpr` table in FX.cpp, padded to `MODE_COUNT` with empty slots (`data == nullptr`), so an effect's position is its index. Upstream already builds one with `createBuiltinFXTable()` ([FX.cpp:11304-11571](../../wled00/FX.cpp#L11304-L11571)), as separate `data`/`fn` arrays; it becomes one array of `Effect`. Removing `Effect::id` saves more flash than the empty slots cost, about 900 B compared with `fx-management-v2`. Trailing empty slots can be trimmed at compile time. The table becomes `extern` (today it is file-local `static`), so `EffectRef` can name Solid in a `constexpr` initializer.
 - **Runtime list:** a RAM `std::vector<const Effect*>` for `Effects::addEffect()`, as in the donor branch. It holds pointers, not `Effect` values, so growing it never invalidates an `EffectRef` (including those in transition copies of old segments). It stays, because some effects are registered conditionally (Temperature only registers when it finds a sensor).
 - **Static usermod effects:** see "Static usermod effect registration" below.
-- `addEffect()` no longer fills gaps in the core table; runtime effects always follow the table. This changes usermod effect ordinals (see "Release notes").
+- `addEffect()` no longer fills gaps in the core table; runtime effects always follow the table. This changes usermod effect indices (see "Release notes").
 
-Name lookup compares in place: reject on the first character, compare the rest of the name, then require the next byte of `data` to be `@` or NUL. It does not find the `@` first. On ESP8266 every byte read from flash goes through `NON32XFER_HANDLER`, and a lookup scans all effects (~290), once per segment when a preset is applied.
+## Types
 
-## JSON API
+All of these live in FX.h unless noted. Names are provisional where marked.
 
-- **Output:** written through the `EffectRef` JSON converter (see "JSON converters"), so every writer agrees. `"fx"` is always the effect **name**, in `/json/state` and in presets alike. This is a breaking change for clients that read `"fx"` as an integer. It is accepted for 17.0. The change is loud and consistent: there is no case where `"fx"` is a number for some effects and a string for others.
-- **Input to `"fx"`:**
-  - number ≥ 0: an ordinal, full width (the ordinal rule above). Usermod ordinals are valid for the current firmware.
-  - non-empty string: an exact name lookup first. If no name matches, an effect expression. If neither matches, Solid.
-  - array of names: a random effect from the set. Unknown names are skipped.
-  - object `{"from":name,"to":name,"pick":"r"|"~"|"~-"}`: pick within an ordinal range. A missing end means the end of the registry.
-  - **no change** (and no playlist unload, as today at [json.cpp:289-290](../../wled00/json.cpp#L289-L290)): missing key, null, negative numbers, `""`, and any other JSON type (float, bool).
-- Steps, random and ranges work over existing effects, including usermod ones (see `EffectChange`), not through `getVal()` byte arithmetic followed by `setMode()` skipping gaps forward. With the gap between the last core ordinal and 256, the old arithmetic would trap `"~-"` and bias `"r"`.
-- `/json/effects`, `/json/fxdata` and `fxcount` keep their current meaning (an array indexed by ordinal, gaps shown as `RSVD`). They are kept as redundant compatibility APIs.
-- `/json/fxmap`: an object keyed by name, `{"<name>":{"info":"<data>","id":<ordinal>}}`, with no gaps. The UI uses it.
+### `EffectIndex`
 
-## Other interfaces
+```cpp
+using EffectIndex = uint16_t;   // position in the effect list; see "Identity"
+constexpr EffectIndex EFFECT_INDEX_NONE = 255;   // reserved; never names an effect
+```
 
-- **UDP sync:** byte-wide. Send uses `coreOrdinal()`: effects that are not core effects are sent as 255. Receive uses `EffectRef::fromCoreOrdinal()`: 255 means the receiver keeps its own effect. Today's receive path (`setMode(udpIn[11+ofs])`, [udp.cpp:358](../../wled00/udp.cpp#L358) and :410) must change; the deleted `uint8_t` constructor makes it fail to compile. Syncing usermod effects needs the new protocol, a separate work in progress.
-- **DMX/E1.31:** byte-wide, through `fromCoreOrdinal()` ([e131.cpp:279-280](../../wled00/e131.cpp#L279-L280)), so it reaches core effects only.
-- **HTTP `FX=`:** `updateVal()` passes a pointer into the whole query string ([util.cpp:155-161](../../wled00/util.cpp#L155-L161)); today `atoi()` stops at `&`. Whole-string matching needs the value cut at `&` first, or `FX=5&SX=10` selects Solid. The same path serves IR and remote `win&…` commands ([ir.cpp:606-614](../../wled00/ir.cpp#L606-L614)). Numbers parse to full width. HTTP gains ranges (today it never reaches the range branch). Names over HTTP: open question.
-- **Preset fallback:** `applyPresetWithFallback(…, uint8_t effectID, …)` ([presets.cpp:137-141](../../wled00/presets.cpp#L137-L141)) IR `presetFallback()` ([ir.cpp:74](../../wled00/ir.cpp#L74)) and remote `presetWithFallback()` ([remote.cpp:124](../../wled00/remote.cpp#L124)) take an `EffectRef`. Keep the behaviour where a missing `"FX"` in custom commands falls back to a random effect (ir.cpp:600, remote.cpp:167).
-- **XML reply `<fx>` (xml.cpp) and MQTT `/v`:** carry the full ordinal. They are not serialized state. Alexa, Hue and MQTT have no other effect-id code; playlists hold preset ids only.
-- **pixelforge.htm:** reads `fx` as a number at lines 489, 491, 511 and 1308; these change in the same commit as the switch to names in output. Its numeric sends (`fx:53`, `fx:122`; lines 1204-1205, 1327, 1338) keep working.
+A plain integer typedef. It carries no behaviour; `EffectRef` is the type that enforces semantics. Code should hold an `EffectRef`, not an `EffectIndex`; indices are for numeric interfaces only.
 
-## Effect references: `EffectRef`
+### `Effect`
 
-Every place that holds a reference to an effect uses one type, `EffectRef` (name provisional): the global `effectCurrent`, `Segment::mode`, `SegmentCopy::mode` ([json.cpp:26](../../wled00/json.cpp#L26)), and parameters and members elsewhere. It wraps a `const Effect*`.
+```cpp
+typedef void (*effect_function)();
 
-**Construction:**
+struct Effect {
+  const char* data;     // "Name@sliders;colors;palette;flags;defaults" in flash
+  effect_function fcn;  // render function
 
-- implicit from `ordinal_t` (so `int` literals and `FX_MODE_*` convert), with the ordinal rule
-- `EffectRef(uint8_t) = delete`: a value that comes from a byte fails to compile, so every byte-wide path is found and audited. `DEFAULT_MODE` (`(uint8_t)0`, [FX.h:42](../../wled00/FX.h#L42)) changes to a plain constant.
-- `static std::optional<EffectRef> fromCoreOrdinal(uint8_t)`: the one named path in from byte-wide interfaces; 255 gives no effect. Mirror of `coreOrdinal()`.
-- from `const Effect*`: `explicit` (or private to `Effects`). An implicit pointer constructor would make every `FX_MODE_STATIC` use ambiguous: it is the literal `0` ([FX.h:143](../../wled00/FX.h#L143)), a null pointer constant, and converting it to `ordinal_t` and to a pointer rank the same. It also keeps the "never null" promise.
-- default: `constexpr` Solid. `effectCurrent` ([wled.h:668](../../wled00/wled.h#L668)) must stay constant-initialized; the constructor from an ordinal must not read the runtime list during static initialization.
+  constexpr Effect(const char* data, effect_function fcn);
+  constexpr Effect();   // empty core-table slot: data == nullptr
 
-**Operators** (all `const` hidden friends, which also avoids GCC's reversed-candidate warnings under C++20):
+  std::string_view name() const;                           // up to '@' (or the whole string)
+  std::string_view sliderLabel(unsigned slider) const;     // label as written; "" if absent
+  int              sliderDefault(unsigned slider) const;   // "label=N" default, or -1
+  int              defaultValue(std::string_view key) const; // from the last section, e.g. "sx", "m12"; -1 if absent
+  int              paletteDefault() const;                 // default palette, or -1
+};
+```
 
-- `==` and `!=` against an ordinal (both operand orders) and against another `EffectRef`. No overloads take a pointer, for the same `0` ambiguity.
-- *Sketched, tentative:* `<`, `<=`, `>`, `>=` against an ordinal (both orders) and against another `EffectRef`, comparing ordinals. Kept to reduce churn for out-of-tree code; the only in-tree users are the two `wled06_usermod.ino` files, which have no `library.json` and are never built. Hazards:
-  - `for (EffectRef e = 0; e < n; ++e)` never ends when `n` is beyond the highest effect, because `++` wraps. Supporting this loop is an open question.
-  - The old range checks become partly dead: `if (effectCurrent >= MODE_COUNT) effectCurrent = 0;` after `+= 1` snaps forward steps into usermod effects back to 0, but `-= 1` from Solid wraps to the last effect (a usermod effect, if any), and the following `< 0` check never fires. So battery_keypad_controller-style code reaches usermod effects going backward only.
-- `++`, `--`, `+=`, `-=`, and `ref + n`, `n + ref`, `ref - n`: step `n` effects over effects that exist, wrapping around. Old code that wrote `effectCurrent + 1` and relied on `setMode()` to skip gaps gets the same result.
-- *Sketched, tentative:* `a - b` between two `EffectRef`s: the signed number of steps from `b` to `a`, without wrapping, so `b + (a - b) == a`. Step order is ordinal order, so `a < b` exactly when `a - b < 0`. Counting walks the gaps.
+- 8 bytes, 4-byte aligned, trivially copyable. No `id` field.
+- An `Effect` always has static lifetime (core table, static usermod table, or a usermod's own `static const Effect`, or one allocated by `addEffect()` and never freed). Pointers to it stay valid forever.
+- **Metadata format** (unchanged): `Name@sliders;colors;palette;flags;defaults`, as parsed today by `extractModeName()`, `extractModeSlider()` and `extractModeDefaults()` ([util.cpp:381-560](../../wled00/util.cpp#L381-L560)). Sliders are comma-separated `label[=default]`; a label of `!` means the standard label for that slot.
+- **Accessors** return views into `data`; they never allocate or copy. `sliderLabel()` returns the raw label, including `!`; a helper `standardSliderLabel(unsigned slider)` returns "FX Speed", "FX Intensity", "FX Custom 1"… for callers that display it. These replace `extractModeName()`, `extractModeSlider()`, `extractModeDefaults()` and their copy-into-buffer APIs.
+- Comparing a name with a JSON string compares lengths first, which handles embedded NULs in JSON strings and keeps matching exact and case-sensitive.
+- Views into flash: on ESP8266 every byte read goes through `NON32XFER_HANDLER`. Callers that need a NUL-terminated copy (display usermods) copy the view.
 
-**Accessors:**
+### `EffectRef`
 
-- `->` for the `Effect`, and an explicit `.ordinal()`: full width, valid within this build only
-- `.coreOrdinal()`: `uint8_t`, 255 when the effect is not a core effect. Together with `fromCoreOrdinal()`, the only path for byte-wide interfaces (UDP, DMX), so the "255 means keep your own effect" rule lives in one place and byte-wide code never touches `.ordinal()`.
+A non-null reference to an effect. Every place that holds an effect uses it: `Segment::mode`, `SegmentCopy::mode` ([json.cpp:26](../../wled00/json.cpp#L26)), the global `effectCurrent`, and parameters and members elsewhere.
 
-**Properties:**
+```cpp
+class EffectRef {
+  const Effect* _effect;   // never null
+public:
+  constexpr EffectRef();                    // Solid
+  constexpr EffectRef(const Effect* e);     // implicit; nullptr -> Solid
+  constexpr EffectRef(int index);           // implicit; the index rule, none -> Solid
+  constexpr EffectRef(unsigned index);      // implicit; the index rule, none -> Solid
+  EffectRef(uint8_t) = delete;              // byte-wide paths must use Effects::fromIndex()
 
-- **Never null.** Construction from any ordinal yields an effect (the ordinal rule), and holders never check for null. Lookups that can genuinely fail (name lookup for the array form, the duplicate check in `addEffect()`) return `std::optional<EffectRef>`, so each fallback to Solid is a visible choice at the call site.
-- **No implicit conversion to an integer.** Code that assigns, compares or steps keeps compiling. Code that stores an ordinal (`colNlT[0] = effectCurrent`, `uint8_t knownMode`), passes it where an integer is expected (`relativeChange()`), uses `%=`, or indexes an array with it fails to compile. Those are the uses that would silently truncate or misbehave above 255.
+  const Effect* operator->() const;
+  const Effect* get() const;
+  EffectIndex index() const;                // full width; valid within this build only
+  uint8_t coreIndex() const;                // index if core, else 255; for byte-wide output
+
+  EffectRef& operator++();  EffectRef operator++(int);
+  EffectRef& operator--();  EffectRef operator--(int);
+  EffectRef& operator+=(int n);  EffectRef& operator-=(int n);
+  friend EffectRef operator+(EffectRef, int);  friend EffectRef operator+(int, EffectRef);
+  friend EffectRef operator-(EffectRef, int);
+
+  friend bool operator==(EffectRef, EffectRef);  friend bool operator!=(EffectRef, EffectRef);
+  friend bool operator==(EffectRef, int);        friend bool operator==(int, EffectRef);   // and !=
+  friend bool operator==(EffectRef, unsigned);   friend bool operator==(unsigned, EffectRef);
+  // sketched, tentative: <, <=, >, >= (same operand sets) and int operator-(EffectRef, EffectRef)
+};
+```
+
+**Representation.** A `const Effect*`, so calling the effect (`seg.mode->fcn()`) is one load, the cheapest form of the hottest operation: [FX_fcn.cpp:1463](../../wled00/FX_fcn.cpp#L1463) calls the effect once per segment per frame, and again for the old segment during a transition. Today that goes through `getModeFn()` ([FX.cpp:11573-11583](../../wled00/FX.cpp#L11573-L11583)), which checks bounds, reads the data entry and scans `_customModes`.
+
+**Construction.**
+
+- From `const Effect*`, implicitly, so lookups compose: `seg.setMode(Effects::find(name))` selects Solid on a miss, which is the documented fallback, applied in one place. A branch in `setMode()`, not in the render path.
+- From `int` and `unsigned`, implicitly, with the index rule (none gives Solid). `int` gives literals an exact match: `0`, `FX_MODE_*` (plain integer literals, [FX.h:143](../../wled00/FX.h#L143)) and `effectCurrent = 5` are not ambiguous with the pointer constructor, even though `0` is also a null pointer constant. `uint16_t` and `int16_t` promote to `int`.
+- From `uint8_t`: deleted. An exact match, so a byte-sourced value fails to compile and every byte-wide path is found: UDP receive (`setMode(udpIn[11+ofs])`, [udp.cpp:358](../../wled00/udp.cpp#L358) and :410), DMX ([e131.cpp:279-280](../../wled00/e131.cpp#L279-L280)), `applyPresetWithFallback(…, uint8_t effectID, …)`, `DEFAULT_MODE` (`(uint8_t)0`, [FX.h:42](../../wled00/FX.h#L42)).
+- From `uint32_t` / `long` (on these toolchains `uint32_t` is `unsigned long`): ambiguous between `int`, `unsigned` and the deleted `uint8_t`, so a compile error. Callers use `Effects::fromIndex()` or narrow explicitly. If that turns out to be common, `EffectRef(unsigned long)` is one more line.
+- Default: Solid, `constexpr` (address of the `extern` core table's first entry). `effectCurrent` ([wled.h:668](../../wled00/wled.h#L668)) stays constant-initialized; no constructor reads the runtime list during static initialization.
+
+**Stepping.** `++`, `--`, `+=`, `-=`, `ref + n`, `n + ref`, `ref - n` move `n` effects over effects that exist, in index order, wrapping around. This is "next effect" for buttons, IR and remotes. Old code that wrote `effectCurrent + 1` and relied on `setMode()` to skip gaps gets the same result.
+
+**Comparison.** `==`/`!=` against another `EffectRef`, and against `int` and `unsigned` in both operand orders, comparing indices. No overload takes a pointer: `ref == p` converts `p` to `EffectRef`. All operators are `const` hidden friends, which also avoids GCC's reversed-candidate warnings under C++20.
+
+*Sketched, tentative:* `<`, `<=`, `>`, `>=` with the same operand sets, comparing indices, and `int operator-(EffectRef a, EffectRef b)`, the signed number of steps from `b` to `a` without wrapping (so `b + (a - b) == a`, and `a < b` exactly when `a - b < 0`). Kept to reduce churn for out-of-tree code; the only in-tree users are the two `wled06_usermod.ino` files, which have no `library.json` and are never built. Hazards:
+
+- `for (EffectRef e = 0; e < n; ++e)` never ends when `n` is beyond the highest effect, because `++` wraps. Open question; otherwise such loops go to `Effects::all()`.
+- Old range checks become partly dead: `if (effectCurrent >= MODE_COUNT) effectCurrent = 0;` after `+= 1` snaps forward steps into usermod effects back to 0, but `-= 1` from Solid wraps to the last effect (a usermod effect, if any), and the following `< 0` check never fires. So battery_keypad_controller-style code reaches usermod effects going backward only.
+
+**Not provided, deliberately.**
+
+- No implicit conversion to an integer. Code that assigns, compares or steps keeps compiling. Code that stores an index (`colNlT[0] = effectCurrent`, `uint8_t knownMode`), passes it where an integer is expected (`relativeChange()`), uses `%=`, or indexes an array with it fails to compile. Those are the uses that would silently truncate or misbehave above 255.
+- No implicit conversion to a pointer: `->` and `.get()` only. An implicit one would bring back pointer-to-`bool` (`if (seg.mode)` always true) and the `== 0` ambiguity.
+
+**Properties.**
+
+- **Never null.** Every constructor yields an effect, so holders never check.
 - **Trivially copyable:** `Segment` is copied with `memcpy` ([FX_fcn.cpp:60, 85, 104, 136](../../wled00/FX_fcn.cpp#L60)). `static_assert(std::is_trivially_copyable_v<EffectRef>)`.
-- **Size:** a pointer (4 bytes) instead of a byte. In `Segment` it would push later fields by 4 bytes per segment and per transition copy (by hand count, not compiled); reorder fields to absorb it, and check with `sizeof`.
-- **Classifying a pointer** (core table, static table, runtime list) compares against unrelated arrays; use `std::less<>` or `uintptr_t`, not raw `<`.
+- **Size:** 4 bytes instead of today's 1 in `Segment` and `SegmentCopy`. Reorder fields to absorb it; check with `sizeof`.
+- **`index()` and `coreIndex()`** map the pointer back: core and static effects by range check and subtraction (on `uintptr_t`, or `std::less<>`; raw `<` across unrelated arrays is unspecified), runtime effects by a linear search of the short runtime list. These are rare operations.
+- **Varargs** are not caught: GCC may accept the class in a printf argument list and print garbage. Check printf-style uses by hand (xml.cpp, `DEBUG_PRINTF` in udp.cpp).
 
-ESP8266 builds as C++17 (no rewritten comparison candidates) and ESP32 as C++20 or later (with them), so every mixed operator is written for both operand orders, and the set must compile unambiguously under both standards. Under C++20 a written candidate beats a rewritten one, so this holds, but build both platforms when changing them. `ref >= MODE_COUNT` converts `int` to `ordinal_t` (a standard conversion), which beats constructing an `EffectRef` from the `int` (a user-defined conversion), so mixed overloads are not ambiguous.
+**Overload test.** Commit 2 adds a small compile-time test (`static_assert` with `std::is_constructible` / `std::is_convertible`, and comparison expressions in an unevaluated context) covering `0`, `nullptr`, `uint8_t`, `uint16_t`, `int`, `unsigned`, `uint32_t`, `FX_MODE_STATIC`, `const Effect*`, and every comparison operand pair. ESP8266 builds as C++17 and ESP32 as C++20 or later, so the same set must behave the same under both (C++20 adds rewritten comparison candidates; a written candidate beats a rewritten one, so this should hold, but it is exactly what the test is for).
 
 In core code, prefer saying what is meant: [overlay.cpp:99](../../wled00/overlay.cpp#L99) `segment.mode > 0` becomes `!= FX_MODE_STATIC`.
 
-Varargs are not caught: GCC may accept the class in a printf argument list and print garbage. Check printf-style uses by hand (xml.cpp, `DEBUG_PRINTF` in udp.cpp).
+### Nullable effects: `const Effect*`
+
+A lookup that can miss returns `const Effect*`, with `nullptr` meaning none. No separate optional type: `if (const Effect* e = …)` makes the fallback visible where one is wanted, and the implicit conversion to `EffectRef` applies the Solid fallback where that is wanted.
+
+- Never do pointer arithmetic on `const Effect*`: `p + 1` happens to work inside one table, but it breaks at gaps and across the core, static and runtime ranges. Step with `EffectRef` or the iterator. (Convention, not compiler-checked; a review checklist item.)
+- No API is overloaded on both an integer and `const Effect*`; otherwise the literal `0` is ambiguous. APIs take `EffectRef`.
+
+### `Effects` namespace
+
+```cpp
+namespace Effects {
+  const Effect* fromIndex(EffectIndex index);        // the index rule; nullptr for none
+  const Effect* find(std::string_view name);         // exact, case-sensitive; nullptr if absent
+  const Effect* addEffect(const Effect* effect);     // caller-owned static Effect; returns it, or nullptr
+  const Effect* addEffect(const char* data, effect_function fcn);  // allocates a permanent Effect; or nullptr
+  EffectIndex   getHighestIndex();                   // highest index in use (for /json/effects and fxcount)
+  Range         all();                               // iterable over all existing effects, in index order
+}
+```
+
+- **`fromIndex()`** is the one path in from numeric interfaces, including byte-wide ones: with usermod indices starting at 256 and 255 reserved, any `uint8_t` is a core index or the reserved value, so a byte-wide interface needs no separate function. UDP receive keeps its own effect on `nullptr`; DMX ignores the value, as it does today with its `< getModeCount()` check.
+- **`find()`** compares in place: reject on the first character, compare the rest of the name, then require the next byte of `data` to be `@` or NUL. It does not search for the `@` first. On ESP8266 every byte read from flash goes through `NON32XFER_HANDLER`, and a lookup scans all effects (~290), once per segment when a preset is applied.
+- **`addEffect()`** fails (returns `nullptr`) if the name is an effect expression, is already in use, or memory runs out. The returned pointer is the effect's handle; callers that need a number for a numeric interface ask the `EffectRef` for its `index()`.
+- Random and range selection used by `EffectChange` are internal to FX.cpp unless another caller needs them.
 
 ### Iteration
 
-`Effects::all()`, and the ranges used by the object input form, use an iterator type that is separate from `EffectRef`: it has an end, while `EffectRef` wraps. The iterator dereferences to an `EffectRef`. It hides the storage ranges (core table skipping empty slots, then, after commit 10, the static usermod table, then the runtime list).
+```cpp
+for (EffectRef effect : Effects::all()) { … }
+```
 
-### Names and metadata: `std::string_view`
+`Effects::all()` returns a range whose iterator is separate from `EffectRef`: the iterator has an end, while `EffectRef` wraps. It dereferences to an `EffectRef`, visits existing effects in index order, and hides the storage ranges (core table skipping empty slots, then, after commit 10, the static usermod table, then the runtime list). The object input form iterates sub-ranges of it.
 
-`Effect` returns `std::string_view` for its parts, sliced from `data` at the `@`: `name()`, and accessors for the metadata such as `slider(i)`. These replace `extractModeName()`/`extractModeSlider()` and their copy-into-buffer APIs. Comparing a name with a JSON string compares lengths first, which handles embedded NULs in JSON strings and keeps matching exact and case-sensitive. All targets build as C++17 or later (ESP8266 `-std=gnu++17`, ESP32 IDF 5 `-std=gnu++2a`/`2b`), so `std::string_view` and `std::optional` are available everywhere.
+### `EffectChange`
 
-## Effect selection: `EffectChange`
+Every `"fx"`-style input (JSON `"fx"`, HTTP `FX=`, IR and remote custom commands, presets) is parsed once into an `EffectChange` (name provisional), then applied to each segment.
 
-Every `"fx"`-style input (JSON `"fx"`, HTTP `FX=`, IR and remote custom commands, presets) is parsed once into an `EffectChange` (name provisional), then applied per segment:
+```cpp
+class EffectChange {
+public:
+  constexpr EffectChange();   // none: no change
+  static std::optional<EffectChange> fromExpression(std::string_view str);   // see spec below
+  bool isNone() const;
+  EffectRef apply(EffectRef current) const;   // the effect this change selects for a segment showing `current`
+};
+```
 
-- a small hand-written tagged struct (not `std::variant`): none, absolute (`EffectRef`), relative step (`±n`, with or without wrap), random, range (`X~Y~…`, `X~Yr`, the object form), set (the array form)
-- **none** is the default-constructed state and means "no change": ArduinoJson default-constructs the target type before converting, and the "no change" JSON inputs map to it
-- the set form needs storage for its names, or a reference into the JSON document with a lifetime that covers `apply()`; decide when implementing
-- `EffectRef apply(EffectRef current) const`: relative forms are relative to each segment's own effect, as today; random forms draw per segment, as today
-- parsing and applying are separate; `getVal()` no longer handles effects
-- `EffectChange::fromExpression()` parses the expression forms and also defines the naming rule
+- A small hand-written tagged struct (not `std::variant`). Alternatives: **none**, **absolute** (`EffectRef`), **step** (`±n`, plain or `w`), **random** (all effects), **range** (`[X, Y]` with random or a step; also the object form), **set** (the array form).
+- **None** is the default-constructed state and means "no change": ArduinoJson default-constructs the target type before converting, and the "no change" JSON inputs map to it.
+- `apply()`: relative forms are relative to each segment's own effect, and random forms draw per segment, as today.
+- The set form needs storage for its names, or a reference into the JSON document with a lifetime that covers `apply()`; decide when implementing.
+- Parsing and applying are separate; `getVal()` no longer handles effects.
+- `fromExpression()` also defines the naming rule. It returns `std::optional` because "this string is not an expression" is distinct from "this expression changes nothing" (`~0`).
 
-### `EffectChange::fromExpression()` spec
+#### `EffectChange::fromExpression()` spec
 
 `static std::optional<EffectChange> EffectChange::fromExpression(std::string_view str)`: recognizes the effect expressions accepted by `"fx"`. It is pure syntax: no lookups, no knowledge of which effects exist, no current-effect state. Name lookup runs before it; if neither matches, the input selects Solid.
 
@@ -135,14 +222,14 @@ Grammar (whole string must match; no whitespace, no sign other than shown, no tr
 ```
 expr    := "r"                        random over all effects
          | step                       relative to the segment's current effect
-         | num                        absolute ordinal
+         | num                        absolute index
          | num "~" num "r"            random within [X, Y]
          | num "~" num step           step within [X, Y]
 step    := ["w"] "~" ["-"] [num]
-num     := digit { digit }            decimal, full ordinal width; overflow -> no match
+num     := digit { digit }            decimal, full EffectIndex width; overflow -> no match
 ```
 
-Meaning, applied to `current` by `EffectChange::apply()` over **existing** effects in ordinal order:
+Meaning, applied to `current` by `EffectChange::apply()` over **existing** effects in index order:
 
 | Form | Result |
 |---|---|
@@ -151,16 +238,16 @@ Meaning, applied to `current` by `EffectChange::apply()` over **existing** effec
 | `~N` / `~-N` | N effects forward / back, stopping at the first / last effect |
 | `w~N` / `w~-N` | as `~N` / `~-N`, but if already at the end in that direction, jump to the other end |
 | `~0`, `~-0` | no change |
-| `N` | ordinal N (the ordinal rule) |
-| `X~Yr` | uniformly random existing effect with ordinal in [X, Y], **inclusive** |
+| `N` | index N (the index rule; none gives Solid) |
+| `X~Yr` | uniformly random existing effect with index in [X, Y], **inclusive** |
 | `X~Y` + step | the step, confined to [X, Y]: `~` and `~-` wrap within it; `~N` stops at its ends. If `current` is outside the range, `~` gives the first effect in it, `~-` the last |
 | X > Y, or no existing effect in [X, Y] | no change |
 
-Changes from today. JSON calls `getVal(elem["fx"], fx, 0, getModeCount())` ([json.cpp:289](../../wled00/json.cpp#L289)), so `maxv` is one past the last ordinal; HTTP calls `updateVal(…, 0, getModeCount()-1)` ([set.cpp:1211](../../wled00/set.cpp#L1211)) and never reaches the range branch. All changes are to undocumented or buggy behaviour:
+Changes from today. JSON calls `getVal(elem["fx"], fx, 0, getModeCount())` ([json.cpp:289](../../wled00/json.cpp#L289)), so `maxv` is one past the last index; HTTP calls `updateVal(…, 0, getModeCount()-1)` ([set.cpp:1211](../../wled00/set.cpp#L1211)) and never reaches the range branch. All changes are to undocumented or buggy behaviour:
 
 - Any other string starting with `r` (`"random"`, `"r5"`) is no longer random. Not a match, so Solid. Today, in JSON, such a string longer than 3 characters takes `hw_random8(0, 255)` and lands on Solid about 13% of the time.
 - Any other string that `atoi()` happened to accept (`"5abc"`, `" 5"`, `"1~5"` with one tilde, which today gives 1) is no longer a number. Not a match, so Solid, unless it is a name.
-- JSON `~` from the last effect wraps to the first. Today it lands on `maxv` (one past the end), which `setMode()` turns into Solid; that only works because Solid is ordinal 0.
+- JSON `~` from the last effect wraps to the first. Today it lands on `maxv` (one past the end), which `setMode()` turns into Solid; that only works because Solid is index 0.
 - JSON `~-` from Solid goes to the last effect. Today it goes to `maxv`, which `setMode()` turns back into Solid: stuck.
 - JSON `~N` that overshoots stops at the last effect. Today it clamps to `maxv` and lands on Solid.
 - JSON `w~N` / `w~-N` wrap. Today the forward wrap never triggers, because `val == maxv` cannot happen.
@@ -171,17 +258,50 @@ Changes from today. JSON calls `getVal(elem["fx"], fx, 0, getModeCount())` ([jso
 - HTTP `FX=` gains ranges: today `FX=1~5r` gives 1. New feature; changelog.
 - No 12-character limit; the grammar bounds the input. In JSON, `""` keeps meaning "no change"; strings longer than 12 characters, which today change nothing, now go through name lookup and expressions, so an unknown long string selects Solid and unloads a running playlist.
 
-## JSON converters
+### JSON converters
 
-ArduinoJson 6.18.1 (bundled) supports custom converters.
+ArduinoJson 6.18.1 (bundled) supports custom converters. Declared next to the types, in the `ArduinoJson` sense (found by ADL).
 
-- `bool convertToJson(const EffectRef&, JsonVariant)`: must return `bool` (`Converter::toJson` returns it, ArduinoJson-v6.h:4116-4118). `root["fx"] = seg.mode;` serializes the same everywhere (state, presets, usermods such as auto_save). It writes the ordinal until commit 8, which changes only this converter (plus clients). Names are written as `std::string_view` (they are not NUL-terminated); `ARDUINOJSON_ENABLE_STRING_VIEW` is on automatically under C++17. The string is copied into the document; string deduplication (on by default) keeps repeated names cheap.
-- `void convertFromJson(JsonVariantConst, EffectChange&)` and `bool canConvertFromJson(JsonVariantConst, const EffectChange&)`: numbers, strings, arrays and objects are told apart in one place. `as<>`, `is<>` and `|` need the target type default-constructible, and `|` calls `is<>()`, so `canConvertFromJson` is required.
+```cpp
+bool convertToJson(const EffectRef& src, JsonVariant dst);                 // "fx" output
+void convertFromJson(JsonVariantConst src, EffectChange& dst);             // "fx" input
+bool canConvertFromJson(JsonVariantConst src, const EffectChange&);        // required by is<> and |
+```
+
+- **Output:** `root["fx"] = seg.mode;` serializes the same everywhere (state, presets, usermods such as auto_save). It writes the index until commit 8, which changes only this converter (plus clients) to write the name. Must return `bool` (`Converter::toJson` returns it, ArduinoJson-v6.h:4116-4118). Names are written as `std::string_view` (they are not NUL-terminated); `ARDUINOJSON_ENABLE_STRING_VIEW` is on automatically under C++17. The string is copied into the document; string deduplication (on by default) keeps repeated names cheap.
+- **Input:** numbers, strings, arrays and objects are told apart in one place:
+
+| JSON value | `EffectChange` |
+|---|---|
+| number ≥ 0 | absolute, by the index rule (full width; usermod indices valid for the current firmware) |
+| non-empty string | absolute by exact name if one matches; else `fromExpression()`; else absolute Solid |
+| array of names | set (random from the named effects; unknown names skipped) |
+| object `{"from":name,"to":name,"pick":"r"\|"~"\|"~-"}` | range (a missing end means the end of the list) |
+| missing, null, negative number, `""`, float, bool | none (no change, and no playlist unload, as today at [json.cpp:289-290](../../wled00/json.cpp#L289-L290)) |
+
+- `as<>`, `is<>` and `|` need the target type default-constructible, and `|` calls `is<>()`, so `canConvertFromJson` is required.
 - Filters work on keys and are unaffected. Only json.cpp:289 and json.cpp:624 read or write `"fx"` today.
+
+## JSON API
+
+- **Output:** `"fx"` is always the effect **name**, in `/json/state` and in presets alike (written by the `EffectRef` converter). This is a breaking change for clients that read `"fx"` as an integer. It is accepted for 17.0. The change is loud and consistent: there is no case where `"fx"` is a number for some effects and a string for others.
+- **Input to `"fx"`:** see the converter table above.
+- Steps, random and ranges work over existing effects, including usermod ones, not through `getVal()` byte arithmetic followed by `setMode()` skipping gaps forward. With the gap between the last core index and 256, the old arithmetic would trap `"~-"` and bias `"r"`.
+- `/json/effects`, `/json/fxdata` and `fxcount` keep their current meaning (an array by index, gaps shown as `RSVD`). They are kept as redundant compatibility APIs.
+- `/json/fxmap`: an object keyed by name, `{"<name>":{"info":"<data>","id":<index>}}`, with no gaps. The UI uses it.
+
+## Other interfaces
+
+- **UDP sync:** byte-wide. Send uses `coreIndex()`: effects that are not core effects are sent as 255. Receive uses `Effects::fromIndex()`: `nullptr` (255) means the receiver keeps its own effect. Syncing usermod effects needs the new protocol, a separate work in progress.
+- **DMX/E1.31:** byte-wide, through `Effects::fromIndex()`, so it reaches core effects only.
+- **HTTP `FX=`:** `updateVal()` passes a pointer into the whole query string ([util.cpp:155-161](../../wled00/util.cpp#L155-L161)); today `atoi()` stops at `&`. Whole-string matching needs the value cut at `&` first, or `FX=5&SX=10` selects Solid. The same path serves IR and remote `win&…` commands ([ir.cpp:606-614](../../wled00/ir.cpp#L606-L614)). Numbers parse to full width. HTTP gains ranges (today it never reaches the range branch). Names over HTTP: open question.
+- **Preset fallback:** `applyPresetWithFallback(…, uint8_t effectID, …)` ([presets.cpp:137-141](../../wled00/presets.cpp#L137-L141)), IR `presetFallback()` ([ir.cpp:74](../../wled00/ir.cpp#L74)) and remote `presetWithFallback()` ([remote.cpp:124](../../wled00/remote.cpp#L124)) take an `EffectRef`. Keep the behaviour where a missing `"FX"` in custom commands falls back to a random effect (ir.cpp:600, remote.cpp:167).
+- **XML reply `<fx>` (xml.cpp) and MQTT `/v`:** carry the full index. They are not serialized state. Alexa, Hue and MQTT have no other effect-id code; playlists hold preset ids only.
+- **pixelforge.htm:** reads `fx` as a number at lines 489, 491, 511 and 1308; these change in the same commit as the switch to names in output. Its numeric sends (`fx:53`, `fx:122`; lines 1204-1205, 1327, 1338) keep working.
 
 ## Legacy C++ APIs
 
-These are removed, in the commit that introduces their replacement: `strip.getModeCount()`, `getModeData()`, `strip.addEffect()`, `Segment::setMode(uint8_t)` taking a raw byte, `extractModeName(…, JSON_mode_names, …)`, `extractModeSlider(id…)` and `getModeDataSrc()`. Replacements go in the `Effects` namespace, for example `Effects::getHighestIndex()`. `effectCurrent` and `Segment::mode` keep their names and become `EffectRef`. A compatibility shim may come back as an optional final commit.
+These are removed, in the commit that introduces their replacement: `strip.getModeCount()`, `getModeData()`, `getModeFn()`, `strip.addEffect()`, `Segment::setMode(uint8_t)` taking a raw byte, `extractModeName(…, JSON_mode_names, …)`, `extractModeSlider(id…)`, `extractModeDefaults(id…)` and `getModeDataSrc()`. Replacements are in "Types" above, for example `Effects::getHighestIndex()`. `effectCurrent` and `Segment::mode` keep their names and become `EffectRef`. A compatibility shim may come back as an optional final commit.
 
 Hazard for the shim and for out-of-tree code: a count above 255 makes `for (uint8_t i = 0; i < count; i++)` loop forever.
 
@@ -201,24 +321,24 @@ In-tree usermods to port:
 Changelog and WLED-Docs PR items:
 
 - **`"fx"` output is a name** (breaking for integrations reading it as an integer).
-- **Usermod effect ordinals change.** `addEffect()` no longer fills core gaps, and usermod ordinals start at 256. Existing `presets.json` entries that saved a usermod effect by number (in a core gap, or 223 and above) load a different effect, or Solid, after upgrading. Re-save those presets. Presets of core effects are unaffected.
+- **Usermod effect indices change.** `addEffect()` no longer fills core gaps, and usermod indices start at 256. Existing `presets.json` entries that saved a usermod effect by number (in a core gap, or 223 and above) load a different effect, or Solid, after upgrading. Re-save those presets. Presets of core effects are unaffected.
 - **Downgrading to 16.x:** only presets written by 17.0 are affected; previously saved ones still hold numbers. 16.x reads a saved name as Solid (up to 12 characters, through `atoi`), ignores it (longer), or, in some cases (longer than 3 characters and containing `r`), picks a random effect.
 - **UDP sync and DMX reach core effects only.** On the same build, usermod effects that filled core gaps (about 20 on ESP8266 builds with `WLED_DISABLE_PARTICLESYSTEM2D`) could be synced and DMX-selected today; after this change they cannot. A 16.x receiver that gets 255 goes to Solid, so a mixed-version fleet switches to Solid when the sender runs a usermod effect. Syncing usermod effects needs the new sync protocol.
-- **`/json/effects`, `/json/fxdata`, `fxcount`** gain about 33 `RSVD` entries between the last core effect and ordinal 256. WLED-Docs json-api.md:248 documents `fxcount` as a "byte"; update it.
+- **`/json/effects`, `/json/fxdata`, `fxcount`** gain about 33 `RSVD` entries between the last core effect and index 256. WLED-Docs json-api.md:248 documents `fxcount` as a "byte"; update it.
 - **Effect expressions:** the stricter grammar and the fixes listed under `fromExpression()`; HTTP `FX=` gains ranges.
 
 ## Commit sequence
 
 One PR for the whole sequence: the early commits only pay off at the end. Each commit adds a piece of the new API, moves every caller (core and in-tree usermods) to it, and removes what it replaces. No temporary scaffolding, and no API without callers: each piece lands in the commit that first uses it. Every commit builds.
 
-The PR description leads with the stability requirement (a preset naming "My Cool Effect" survives ordinal changes; widening the id to `uint16_t` cannot do that), and presents commits 1-7 as steps toward commit 8. Commit 8, the wire break, is the likeliest place for a reviewer to want to cut the sequence.
+The PR description leads with the stability requirement (a preset naming "My Cool Effect" survives index changes; widening the id to `uint16_t` cannot do that), and presents commits 1-7 as steps toward commit 8. Commit 8, the wire break, is the likeliest place for a reviewer to want to cut the sequence.
 
-1. **`Effect` table and `Effects` lookups.** Core table padded by ordinal with no `id`, runtime list of `const Effect*`, ordinal typedef, lookup by ordinal, the iterator, `Effects::getHighestIndex()`, `std::string_view` accessors for name and metadata. Moves all callers, including the six registration usermods and the name and slider display usermods. Removes `getModeData`, `getModeCount`, `strip.addEffect`, `JSON_mode_names`, `extractModeName`/`extractModeSlider` by id, `getModeDataSrc`. `addEffect()` stops filling core gaps; runtime ordinals follow `MODE_COUNT`.
-2. **`EffectRef` for `Segment::mode`, `SegmentCopy::mode` and `effectCurrent`.** The deleted `uint8_t` constructor, `fromCoreOrdinal()`/`coreOrdinal()` for UDP and DMX, the JSON output converter (still writing the ordinal), `==`/`!=` and stepping. `setMode()` takes an `EffectRef`; service, blend and transition code compare pointers. Fix the sites that stop compiling: UDP receive, DMX, preset fallback (`applyPresetWithFallback`, `presetFallback`, `presetWithFallback`), nightlight `colNlT`, `relativeChange`, button `%=`, `DEFAULT_MODE`, usermod byte copies; also xml.cpp printf and overlay.cpp `mode > 0`. Relational operators and `a - b`, if kept, land here too.
-3. **`EffectChange` with the strict grammar.** `fromExpression()` implementing the spec above, the none state, apply per segment, the JSON input converter, HTTP `FX=` (value cut at `&`), button, IR and remote. Removes effect handling from `getVal()`.
-4. **Usermod ordinals start at 256, full width everywhere.** JSON `fx`, HTTP `FX=`, XML, MQTT, `/json/effects`/`fxdata`/`fxcount`.
-5. **Naming rule and uniqueness** in `Effects::addEffect()`: name lookup by `std::optional<EffectRef>`, `fromExpression()` for the rule, and the compile-time check of core names if feasible (declare the `_data_FX_*` strings `static constexpr … PROGMEM`, as `builtinFXList` already is, [FX.cpp:11571](../../wled00/FX.cpp#L11571); `createBuiltinFXTable()` calls a non-`constexpr` function on failure, which makes it a compile error); otherwise a boot-time check in debug builds.
-6. **Effect names accepted in `"fx"` input.** `EffectChange` gains name lookup first, the array and object forms; IR and remote `"FX"` get names through the same parser.
+1. **`Effect`, `EffectIndex` and the effect list.** `Effect` with its `std::string_view` accessors; the core table as one padded array of `Effect` with no `id`; the runtime list of `const Effect*`; `Effects::fromIndex()`, `addEffect()`, `getHighestIndex()` and `all()`. Moves all callers, including the six registration usermods and the name and slider display usermods. Removes `getModeData`, `getModeFn`, `getModeCount`, `strip.addEffect`, `JSON_mode_names`, `extractModeName`/`extractModeSlider`/`extractModeDefaults` by id, `getModeDataSrc`. `addEffect()` stops filling core gaps; runtime indices follow `MODE_COUNT`.
+2. **`EffectRef` for `Segment::mode`, `SegmentCopy::mode` and `effectCurrent`.** Construction, stepping, `==`/`!=`, `index()`/`coreIndex()`, the JSON output converter (still writing the index), and the overload test. `setMode()` takes an `EffectRef`; service, blend and transition code use the pointer. Fix the sites that stop compiling: UDP receive and DMX (through `fromIndex()`), preset fallback (`applyPresetWithFallback`, `presetFallback`, `presetWithFallback`), nightlight `colNlT`, `relativeChange`, button `%=`, `DEFAULT_MODE`, usermod byte copies; also xml.cpp printf and overlay.cpp `mode > 0`. Relational operators and `a - b`, if kept, land here too.
+3. **`EffectChange` with the strict grammar.** `fromExpression()` implementing the spec, the none state, `apply()`, the JSON input converter, HTTP `FX=` (value cut at `&`), button, IR and remote. Removes effect handling from `getVal()`.
+4. **Usermod indices start at 256, full width everywhere.** JSON `fx`, HTTP `FX=`, XML, MQTT, `/json/effects`/`fxdata`/`fxcount`.
+5. **Naming rule and uniqueness** in `Effects::addEffect()`: `Effects::find()`, `fromExpression()` for the rule, and the compile-time check of core names if feasible (declare the `_data_FX_*` strings `static constexpr … PROGMEM`, as `builtinFXList` already is, [FX.cpp:11571](../../wled00/FX.cpp#L11571); `createBuiltinFXTable()` calls a non-`constexpr` function on failure, which makes it a compile error); otherwise a boot-time check in debug builds.
+6. **Effect names accepted in `"fx"` input.** The input converter gains name lookup first, the array and object forms; IR and remote `"FX"` get names through the same parser.
 7. **The UI uses `/json/fxmap`**, added in the same commit as its first caller.
 8. **Effects serialized by name (breaking).** The `EffectRef` output converter writes the name, in state and presets; the UI and pixelforge read names. Needs the release notes above and a WLED-Docs PR.
 9. *(optional)* **Compatibility shim** for the removed C++ APIs.
@@ -232,17 +352,17 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 - **Mechanism:** a `dynarray` of `Effect` objects, stored directly with no pointer indirection, so there is no extra flash or extra lookup. All registrations use one section key; their order is link order.
 - **Padding:** every entry has the same type (8 bytes, 4-byte alignment), so the linker packs them with no gaps. The begin sentinel has the same alignment. Check the map file once, on Xtensa and on RISC-V.
 - **Initialization:** the registration macro declares each entry `constexpr` together with the section attribute. ESP8266 builds as C++17, which has no `constinit`, and an object in flash rodata that falls back to dynamic initialization would fault at startup. With `constexpr`, that becomes a compile error.
-- **Ordinals:** 256 + position in the `dynarray`. Runtime effects move up to follow these.
+- **Indices:** 256 + position in the `dynarray`. Runtime effects move up to follow these.
 - **Iteration:** three ranges, in order: the core table (skipping empty slots), the usermod `dynarray`, then the runtime list.
 - **Validation:** entries come from separate translation units, so neither the naming rule nor uniqueness is checked at compile time. A boot-time check in debug builds reports names that are effect expressions or duplicates. A static effect named `~` or `12` would otherwise take over that expression for every client, since name lookup runs first.
-- **Duplicate names (overrides):** not a supported feature. No logic is spent on them: whatever lookup order falls out of the implementation is acceptable, and so is a duplicate appearing twice in name-keyed or ordinal-keyed outputs.
+- **Duplicate names (overrides):** not a supported feature. No logic is spent on them: whatever lookup order falls out of the implementation is acceptable, and so is a duplicate appearing twice in name-keyed or index-keyed outputs.
 - **Usermods:** in-tree usermods that register unconditionally can move from `addEffect()` to static registration. Temperature keeps runtime registration.
 - **Possible extra (not required):** remove the runtime list with weak-symbol tricks when nothing calls `addEffect()`.
 
 ## To measure during implementation
 
 - ESP8266 `/json` buffer: `JSON_BUFFER_SIZE` is 10240 ([const.h:690](../../wled00/const.h#L690)) and holds state, info and the effects array ([json.cpp:1422-1425](../../wled00/json.cpp#L1422-L1425)). The RSVD entries, usermod entries and name strings in state add to it; check `memoryUsage()` with the maximum number of segments.
-- Name lookup cost on ESP8266 (see "Storage").
+- `Effects::find()` cost on ESP8266.
 - `sizeof(Segment)` before and after `EffectRef`.
 
 ## Related work
@@ -254,3 +374,4 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 - Compile-time check of core names: can `fromExpression()` be `constexpr` over `std::string_view`?
 - Relational operators and `a - b`: keep (sketched above)? Is there a way to make `for (EffectRef e = 0; e < n; ++e)` terminate, or should such loops be steered to `Effects::all()`?
 - Names over HTTP `FX=`: accept them? That needs URL decoding of the value.
+- `EffectRef(unsigned)`: keep, or drop it so that unsigned values (like `uint32_t` today) must go through `fromIndex()`? `int` must stay: it is what gives literals an exact match.
