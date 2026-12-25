@@ -61,7 +61,7 @@ const Effect* Effects::find(std::string_view name) {
     const char* data = effect->data;  // compared in place: reject on the first character, then the rest, then the end of the name
     if (data[0] != name[0]) continue;
     size_t i = 1;
-    while (i < name.size() && data[i] != '\0' && data[i] == name[i]) i++;
+    while (i < name.size() && data[i] != '\0' && data[i] != '@' && data[i] == name[i]) i++;  // the name ends at '@' or NUL
     if (i == name.size() && (data[i] == '@' || data[i] == '\0')) return effect;
   }
   return nullptr;
