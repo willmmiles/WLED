@@ -378,7 +378,8 @@ static const wled::Effect* effectAtIndex(wled::EffectIndex index) {
 }
 
 const char* WS2812FX::getModeData(unsigned id) const {
-  const wled::Effect* effect = (id <= UINT16_MAX) ? effectAtIndex(id) : nullptr;
+  if (id > wled::Effects::getHighestIndex()) return wled::Effects::coreTable.fx[FX_MODE_STATIC].data;  // as before: Solid beyond the highest index
+  const wled::Effect* effect = effectAtIndex(id);
   return effect ? effect->data : _data_RESERVED;
 }
 
@@ -394,7 +395,27 @@ wled::EffectIndex WS2812FX::addEffect(uint8_t, wled::effect_function fcn, const 
   return effect ? wled::Effects::indexOf(effect) : wled::EFFECT_INDEX_NONE;
 }
 
+uint8_t extractModeName(wled::EffectRef effect, const char* src, char* dest, uint8_t maxLen) {
+  if (src != JSON_mode_names) return extractModeName(effect.coreIndex(), src, dest, maxLen);
+  std::string_view name = effect->name();
+  size_t length = std::min(name.size(), (size_t)maxLen);
+  snprintf_P(dest, maxLen + 1, PSTR("%.*s"), (int)length, name.data());
+  return length;
+}
+
 uint8_t extractModeSlider(wled::EffectRef effect, uint8_t slider, char* dest, uint8_t maxLen, uint8_t* var) {
+  if (slider == 255) {  // the palette: "pal", and its default in var
+    snprintf_P(dest, maxLen, PSTR("pal"));
+    const char* section = effect->data;  // the palette section follows the slider and color sections
+    for (int separators = 0; *section && separators < 2; section++) if (*section == ';') separators++;
+    if (var && *section) {
+      const char* value = section;
+      if (*value < '0' || *value > '9') while (*value && *value != ';' && *value != '=') value++;
+      if (*value == '=') value++;
+      if (*value >= '0' && *value <= '9') *var = atoi(value);
+    }
+    return strlen(dest);
+  }
   std::string_view label = effect->sliderLabel(slider);
   if (var && label.data()[label.size()] == '=') *var = atoi(label.data() + label.size() + 1);  // a "label=default" value
   if (label == "!") label = wled::Effects::standardSliderLabel(slider);

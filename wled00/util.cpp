@@ -385,8 +385,9 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
   if (src == JSON_mode_names) {  // compatibility: an effect name (only core effects fit a byte index)
 #pragma GCC diagnostic pop
+    if (mode > wled::Effects::getHighestIndex()) { dest[0] = '\0'; return 0; }
     const wled::Effect *effect = wled::Effects::fromIndex(mode);
-    std::string_view name = (effect && wled::Effects::indexOf(effect) == mode) ? effect->name() : "";
+    std::string_view name = (effect && wled::Effects::indexOf(effect) == mode) ? effect->name() : "RSVD";  // as before: an unused index is "RSVD"
     size_t length = std::min(name.size(), (size_t)maxLen);
     snprintf_P(dest, maxLen + 1, PSTR("%.*s"), (int)length, name.data());
     return length;

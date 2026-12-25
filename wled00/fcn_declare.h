@@ -514,6 +514,7 @@ size_t utf8_strlen(const char *s);
 bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN, bool wait=true); // wait: up to 250ms if the lock is taken
 void releaseJSONBufferLock();
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen);
+[[deprecated("use Effect::name()")]] uint8_t extractModeName(wled::EffectRef effect, const char *src, char *dest, uint8_t maxLen);  // compatibility: an effect's name (src == JSON_mode_names)
 [[deprecated("use Effect::sliderLabel()")]] uint8_t extractModeSlider(wled::EffectRef effect, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);  // compatibility
 [[deprecated("use Effect::defaultValue()")]] int16_t extractModeDefaults(wled::EffectRef effect, const char *segVar);  // compatibility
 void checkSettingsPIN(const char *pin);
