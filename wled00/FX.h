@@ -406,6 +406,8 @@ struct Effect {
 };
 
 namespace Effects {
+  constexpr bool isRegistrable(const char *data, effect_function fcn) { return data && fcn; }  // REGISTER_EFFECT() precondition
+
   // The core effect table, indexed by FX_MODE_*: built at compile time, in flash; empty slots have no data
   struct CoreTable {
     Effect fx[MODE_COUNT];
@@ -449,7 +451,9 @@ namespace Effects {
 // Static effects take indices from 256 in link order, before effects added at runtime. The entry is constexpr,
 // so an initializer that is not a compile-time constant is a build error (not a fault at boot).
 // The naming rule can't be checked at compile time across translation units: debug builds report bad names.
-#define REGISTER_EFFECT(member_name, fcn, data) DYNARRAY_MEMBER(constexpr ::wled::Effect, effects, member_name, 00001) = ::wled::Effect(data, fcn)
+#define REGISTER_EFFECT(member_name, fcn, data) \
+  static_assert(::wled::Effects::isRegistrable(data, fcn), "REGISTER_EFFECT needs effect data and a render function"); \
+  DYNARRAY_MEMBER(constexpr ::wled::Effect, effects, member_name, 00001) = ::wled::Effect(data, fcn)
 
 // A reference to an existing effect; never null.
 // Old code that holds an effect index keeps compiling where the meaning is preserved: assigning an index,
