@@ -468,7 +468,7 @@ class EffectRef {
   friend bool operator==(EffectRef a, EffectRef b) { return a._effect == b._effect; }
   friend bool operator!=(EffectRef a, EffectRef b) { return a._effect != b._effect; }
   friend bool operator==(EffectRef a, unsigned index) {  // a core index is a pointer compare (a reference never points at an empty slot)
-    return (index < MODE_COUNT) ? a._effect == &Effects::coreTable.fx[index] : a.index() == index;
+    return (index < MODE_COUNT) ? a._effect == &Effects::coreTable.fx[index] : (index != EFFECT_INDEX_NONE && a.index() == index);
   }
   friend bool operator==(EffectRef a, int index)      { return index >= 0 && a == (unsigned)index; }
   friend bool operator==(int index, EffectRef a)      { return a == index; }

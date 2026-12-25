@@ -79,3 +79,55 @@ Re-test after fixups: builds pass (ESP32 flash 1,331,407, ESP8266 914,227); `tes
 - CodeRabbit (base 209633a4d, commit + fixups): 0 findings.
 
 Commit 1 done.
+
+## Commit 2: Hold effects by EffectRef (48f4cfdf5)
+
+### Build
+
+| Build | Flash | RAM | vs commit 1 (with fixups) |
+|---|---|---|---|
+| esp32dev_bench | 1,332,691 | 85,280 | +1,284 / +16 |
+| nodemcuv2_160_bench | 915,823 | 45,124 | +1,596 / +20 |
+| usermods (all, ESP32) | ok | | |
+
+The bench numbers include the test usermod, which grew a `readFromJsonState()` test hook in this step, so they overstate the firmware's own growth. The compile-time checks at the end of Effects.cpp (conversions, comparisons, literal-0 cases, no `%=`) pass under C++17 (ESP8266) and C++20 (ESP32). `Segment` grows by 4 bytes: `mode` (now a pointer) at offset 28 moves the byte fields and `name` from 36 to 40; the byte fields after `cct` leave only one byte of padding, so reordering cannot absorb it.
+
+The compiler found the expected sites: `%=` (button), byte → EffectRef (UDP receive, DMX, IR `changeEffect`/`presetFallback`, remote, HTTP `FX=`, JSON `fx`, nightlight `colNlT`), EffectRef → byte (UDP send, `SegmentCopy`, usermod `knownMode` copies). The xml.cpp `printf_P` varargs use of `effectCurrent` compiled silently, as the design notes predicted, and was fixed by hand (`effectCurrent.index()`).
+
+### Tests
+
+`test_fx_names.py <ip> 2` (stage 1 checks plus): EffectRef stepping wraps in both directions and skips gaps both ways; `+= count + 2` wraps; `EffectRef - EffectRef`; comparison with ints including a gap index (index rule); legacy `effectCurrent = n` writes from a usermod (runtime index, gap, 999 → Solid); XML `<fx>` carries the index; sunrise nightlight selects Sunrise and restores a runtime effect when cancelled; preset round trip of a runtime effect; UDP sync ESP32 → ESP8266 (receiver follows a core effect and, while indices fit a byte, a runtime effect). All pass on both boards (UDP checked with the ESP32 as sender).
+
+### Deviations from the design notes
+
+- `fromCoreOrdinal()` was already dropped in the design; byte-wide inputs use `Effects::fromIndex()` and test for `nullptr`.
+- `EffectRef(int)` / `EffectRef(unsigned)` are not `constexpr` (they consult the runtime list); `effectCurrent` and usermod `knownMode` globals use the `constexpr` default constructor, so they stay constant-initialized.
+- `coreIndex()` returns the index whenever it fits a byte (< 255), not only for core effects: in this commit runtime effects still have byte-sized indices, so UDP keeps syncing them. From commit 4 (runtime indices ≥ 256) it returns 255 for them, as designed.
+- `applyPresetWithFallback()` lost its default arguments (fcn_declare.h is included before FX.h, so `EffectRef` is incomplete there); every caller passed all four.
+- four_line_display_ALT: `showCurrentEffectOrPalette()` is now palette-only; new `showCurrentEffect(EffectRef, row)`; both share a private `showName()`.
+
+### Agent review (round 1)
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | "uint32_t is unsigned int on both toolchains", so `EffectRef(uint32_t)` compiles; add a static_assert | Partly wrong: the assert fails on esp32dev. The IDF 5 Xtensa toolchain makes `uint32_t` `unsigned long` (ambiguous, as designed); on ESP8266 it is `unsigned int` (selects the unsigned overload). Documented in the compile-time checks instead (1d62ba644). |
+| 2 | `EffectRef(int/unsigned)` aren't constexpr; `Segment` ctor calls `resolve()` via `mode(DEFAULT_MODE)` | `mode()` (constexpr Solid); `DEFAULT_MODE` removed (no other users). Static init verified by the agent in the ELFs: `effectCurrent` is in `.data`, holding `&Effects::coreTable`. |
+| 3 | `SEGMENT.mode == FX_MODE_CHASE_RANDOM` calls out-of-line `indexOf()` every frame | Fixed: comparison with a core index is a pointer compare (a reference never points at an empty slot). |
+| 4 | `+= INT_MAX` / `-= INT_MIN` overflow | Fixed: `step(int, bool backward)` reduces modulo the count before adding/negating, in int (a `long long` version pulled `__moddi3` into the ESP8266 image, +360 B). Compile-time checks cover the extremes. |
+| 5 | Pointer constructor accepts unregistered effects | Comment added ("a registered effect"). |
+| 6 | Null pointer → Solid in mixed comparisons/ternaries | By design; no in-tree site affected (agent checked). |
+| 7 | Unlisted behaviour changes: `effectCurrent = n` resolves at once; nightlight no longer uses `colNlT[0]` | Added to the commit message (`amend!` 0a2354fce). |
+| 8 | `applyPresetWithFallback()` lost default args | Not changed: a 2-arg overload would have no in-tree callers. Out-of-tree callers that relied on defaults fail to compile (loud). |
+| 9 | `showCurrentEffectOrPalette()` is palette-only but keeps its name | Not changed: renaming ripples into rotary_encoder_ui_ALT for no functional gain. |
+| 10 | `ir.cpp` `effectCurrent != 0` | Not changed: unchanged lines that keep compiling with the same meaning. |
+
+### CodeRabbit (round 1)
+
+| Finding | Disposition |
+|---|---|
+| Signed overflow in `+=` / `-= INT_MIN` | Fixed (agent #4). |
+| `Effects::fromIndex()` result passed to `setMode()` without a null check (json.cpp, set.cpp) | Refuted: `EffectRef(const Effect*)` maps `nullptr` to Solid. |
+| Display usermods dereference `knownMode` without a null check | Refuted: `EffectRef` is never null. |
+| pixels_dice_tray: `setMode(nullptr)` if registration failed | Refuted: gives Solid, as `setMode(0xFF)` did. |
+
+Fixes: 1d62ba644 (code), 0a2354fce (message). Builds pass (ESP32 flash 1,332,703; ESP8266 915,967); stage 1+2 tests pass on both boards, UDP included.
