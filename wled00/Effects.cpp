@@ -221,8 +221,9 @@ int operator-(EffectRef a, EffectRef b) {
 
 EffectChange EffectChange::fromString(std::string_view str) {
   if (str.empty()) return EffectChange();
+  if (auto expression = fromExpression(str)) return *expression;  // first: no name is an expression, and it saves scanning the names
   if (const Effect* effect = Effects::find(str)) return absolute(Effects::indexOf(effect));
-  return fromExpression(str).value_or(absolute(FX_MODE_STATIC));
+  return absolute(FX_MODE_STATIC);
 }
 
 EffectRef EffectChange::apply(EffectRef current) const {
@@ -293,9 +294,11 @@ void convertFromJson(JsonVariantConst src, EffectChange& dst) {
       if (effect) index = Effects::indexOf(effect);
       return effect != nullptr;
     };
-    std::string_view pick = range["pick"] | "r";
+    JsonVariantConst pickValue = range["pick"];
+    std::string_view pick = pickValue | "r";
+    bool pickValid = (pickValue.isNull() || pickValue.is<const char*>()) && (pick == "r" || pick == "~" || pick == "~-");
     EffectIndex first, last;
-    if (!bound("from", 0, first) || !bound("to", Effects::getHighestIndex(), last) || (pick != "r" && pick != "~" && pick != "~-")) {
+    if (!bound("from", 0, first) || !bound("to", Effects::getHighestIndex(), last) || !pickValid) {
       dst = EffectChange::absolute(FX_MODE_STATIC);  // unknown name or pick
       return;
     }
