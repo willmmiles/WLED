@@ -23,10 +23,10 @@ Non-goal: surviving effect renames. A rename breaks saved state that refers to t
 
 ### Naming rule
 
-A name must not be accepted by the legacy `"fx"` string parser (see `EffectChange`). The rule is defined by that parser, not by a separate list. Today that means the documented expressions:
+A name must not be an effect expression: `EffectChange::fromExpression(name)` must not match (see its spec below). The rule is defined by that function, not by a separate list. Today that means the documented expressions:
 `r`, `~`, `~-`, `~N`, `~-N`, `w~N`, `w~-N`, a plain number, `X~Y~`, `X~Yr`.
 
-Names may start with `~` or with a lowercase letter; out-of-tree usermods do both. `Effects::addEffect()` enforces the rule (`parseLegacy(name)` must fail) and uniqueness. If the parser can be `constexpr`, the same function drives the compile-time check of core names is wanted, if it is feasible (see commit 5).
+Names may start with `~` or with a lowercase letter; out-of-tree usermods do both. `Effects::addEffect()` enforces the rule and uniqueness. A compile-time check of core names is wanted, if it is feasible: if `fromExpression()` can be `constexpr`, the same function drives it (see commit 5).
 
 Previously undocumented inputs may change behaviour. For example, `"fx":"random"`, or any other string starting with `r`, was random only because the code checks `str[0] == 'r'`.
 
@@ -41,7 +41,7 @@ Previously undocumented inputs may change behaviour. For example, `"fx":"random"
 - **Output:** written through the `EffectRef` JSON converter (see "JSON converters"), so every writer agrees. `"fx"` is always the effect **name**, in `/json/state` and in presets alike. This is a breaking change for clients that read `"fx"` as an integer. It is accepted for 17.0. The change is loud and consistent: there is no case where `"fx"` is a number for some effects and a string for others.
 - **Input to `"fx"`:**
   - number: an ordinal, full width. Usermod ordinals are valid for the current firmware.
-  - string: an exact name lookup first. If no name matches, the existing legacy grammar (`~`, `~-`, `r`, ranges, `w~`).
+  - string: an exact name lookup first. If no name matches, an effect expression (`~`, `~-`, `r`, ranges, `w~`).
   - array of names: a random effect from the set. Unknown names are skipped.
   - object `{"from":name,"to":name,"pick":"r"|"~"|"~-"}`: pick within an ordinal range. A missing end means the end of the registry.
   - A failed lookup selects Solid.
@@ -95,11 +95,11 @@ Every `"fx"`-style input (JSON `"fx"`, HTTP `FX=`, IR and remote custom commands
 - a small sum type: absolute (`EffectRef`), relative step (`±n`, with or without wrap), random, range (`X~Y~`, `X~Yr`, the object form), set (the array form)
 - `EffectRef apply(EffectRef current) const`: relative forms are relative to each segment's own effect, as today
 - parsing and applying are separate; `getVal()` no longer handles effects
-- the legacy-grammar part of the parser, `parseLegacy()`, also defines the naming rule
+- `EffectChange::fromExpression()` parses the expression forms and also defines the naming rule
 
-### `parseLegacy()` spec
+### `EffectChange::fromExpression()` spec
 
-`std::optional<EffectChange> parseLegacy(std::string_view str)`: recognizes the legacy string grammar for `"fx"`. It is pure syntax: no lookups, no knowledge of which effects exist, no current-effect state. Name lookup runs before it; if neither matches, the input selects Solid.
+`static std::optional<EffectChange> EffectChange::fromExpression(std::string_view str)`: recognizes the effect expressions accepted by `"fx"`. It is pure syntax: no lookups, no knowledge of which effects exist, no current-effect state. Name lookup runs before it; if neither matches, the input selects Solid.
 
 Grammar (whole string must match; no whitespace, no sign other than shown, no trailing characters):
 
@@ -137,7 +137,7 @@ Changes from today's `parseNumber()`/`getVal()`, all to undocumented or buggy be
 - `X~Y` + step with X > Y does nothing; today it gives X, or garbage for `r` (unsigned underflow in `hw_random8`).
 - No 12-character limit; the grammar bounds the input.
 
-Naming rule: a name is reserved exactly when `parseLegacy(name)` returns a value. Only whole-string matches are reserved: `r`, `12`, `~12` and `4~10r` are not valid names, while `~Cool`, `5~Cool`, `r2d2` and `random` are.
+Naming rule: a name is reserved exactly when `fromExpression(name)` returns a value. Only whole-string matches are reserved: `r`, `12`, `~12` and `4~10r` are not valid names, while `~Cool`, `5~Cool`, `r2d2` and `random` are.
 
 Ordinal rule for `N` and JSON numbers: an ordinal in a gap selects the next existing effect; beyond the highest ordinal selects Solid. This matches today's `setMode()` ([FX_fcn.cpp:723-724](../../wled00/FX_fcn.cpp#L723-L724)). `EffectRef`'s implicit construction from an ordinal uses the same rule, so that `effectCurrent = n` in old code behaves as today.
 
@@ -174,7 +174,7 @@ The PR description leads with the stability requirement (a preset naming "My Coo
 2. **`EffectRef` for `Segment::mode` and `effectCurrent`.** Includes `coreOrdinal()`, the iterator, `std::optional<EffectRef>` lookups and the JSON output converter (still writing the ordinal). `setMode()` takes an `EffectRef`; service, blend and transition code compare pointers. Fix the sites that stop compiling (nightlight `colNlT`, `relativeChange`, button `%=`, xml.cpp printf, usermod byte copies; overlay.cpp `mode > 0`).
 3. **`EffectChange`.** Parse once, apply per segment; the JSON input converter; HTTP `FX=`; button, IR and remote. `~`, `~-`, `r` and ranges step over existing effects, which fixes today's behaviour at RSVD gaps. Removes effect handling from `getVal()`.
 4. **Usermod ordinals start at 255, full width everywhere.** JSON `fx`, HTTP `FX=`, XML, MQTT, `/json/effects`/`fxdata`/`fxcount`; UDP sends 255 and the receiver keeps its effect; DMX reaches core effects only.
-5. **Naming rule and uniqueness** in `Effects::addEffect()`, using `parseLegacy()`, with the compile-time check of core names if feasible (it probably needs the `_data_FX_*` strings declared `constexpr`); otherwise a boot-time check in debug builds.
+5. **Naming rule and uniqueness** in `Effects::addEffect()`, using `EffectChange::fromExpression()`, with the compile-time check of core names if feasible (it probably needs the `_data_FX_*` strings declared `constexpr`); otherwise a boot-time check in debug builds.
 6. **Effect names accepted in `"fx"` input.** `EffectChange` gains name lookup first, the array and object forms, and `r` only in its exact forms; IR and remote `"FX"` get names through the same parser.
 7. **The UI uses `/json/fxmap`**, added in the same commit as its first caller.
 8. **Effects serialized by name (breaking).** The `EffectRef` output converter writes the name, in state and presets; the UI and pixelforge read names. Needs a changelog entry, a note for integration authors and a WLED-Docs PR.
@@ -204,5 +204,5 @@ Lets usermods declare effects at compile time, so they live in flash and use no 
 
 ## Open questions
 
-- Compile-time check of core names: how feasible is it (commit 5)? Can `parseLegacy()` be `constexpr` over `std::string_view`?
+- Compile-time check of core names: how feasible is it (commit 5)? Can `fromExpression()` be `constexpr` over `std::string_view`?
 - Name lookup order between static usermod effects and runtime effects, if both can override.
