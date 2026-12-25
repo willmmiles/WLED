@@ -131,6 +131,7 @@ void Effects::reportInvalidStaticEffects() {
   // static usermod effects come from separate translation units, so their names can't be checked at compile time
   for (size_t position = 0; position < staticCount(); position++) {
     const Effect* effect = &staticEffects()[position];
+    if (!effect->data || !effect->fcn) { DEBUG_PRINTF_P(PSTR("WARNING: malformed static effect entry %u (section padding?)\n"), (unsigned)position); continue; }
     if (!isValidNewName(effect->name(), effect)) DEBUG_PRINTF_P(PSTR("WARNING: static effect with an invalid or duplicate name: %s\n"), effect->data);
   }
 }
