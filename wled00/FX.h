@@ -475,7 +475,7 @@ class EffectRef {
   const Effect *operator->() const { return _effect; }
   const Effect *get() const { return _effect; }
   EffectIndex index() const { return Effects::indexOf(_effect); }  // full width; only valid within this build
-  uint8_t coreIndex() const;  // index for byte-wide interfaces (UDP, DMX); EFFECT_INDEX_NONE if it does not fit
+  uint8_t coreIndex() const;  // index for byte-wide output (UDP sync); EFFECT_INDEX_NONE if it does not fit
 
   EffectRef &operator+=(int steps) { return step(steps); }  // steps over existing effects in index order, wrapping around
   EffectRef &operator-=(int steps) { return step(steps, true); }
