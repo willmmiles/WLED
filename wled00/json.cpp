@@ -289,13 +289,13 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   // forms as "ef"). If a request has both and they disagree, the one that changes the effect wins: a client that
   // changed "fx" and sent back the "ef" it read changes the effect; otherwise (e.g. restoring state saved on another
   // build, whose "fx" index may be stale) "ef" wins. This is decided for each segment, against its own effect.
-  // Clients that know "ef" should send only "ef".
+  // Presets always privilege "ef" (they may come from another build). Clients that know "ef" should send only "ef".
   wled::EffectChange efChange = elem["ef"].as<wled::EffectChange>();
   wled::EffectChange fxChange = elem["fx"].as<wled::EffectChange>();
   if (!efChange.isNone() || !fxChange.isNone()) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
     wled::EffectRef effect = efChange.isNone() ? fxChange.apply(seg.mode) : efChange.apply(seg.mode);
-    if (!efChange.isNone() && !fxChange.isNone()) {
+    if (!efChange.isNone() && !fxChange.isNone() && !presetId) {
       wled::EffectRef fxEffect = fxChange.apply(seg.mode);
       if (effect == seg.mode && fxEffect != seg.mode) effect = fxEffect; // only "fx" changes the effect
     }
