@@ -203,6 +203,143 @@ int operator-(EffectRef a, EffectRef b) {
 
 
 /*
+ * EffectChange
+ */
+
+EffectChange EffectChange::absolute(EffectIndex index) {
+  EffectChange change;
+  change._kind = Kind::Absolute;
+  change._index = index;
+  return change;
+}
+
+EffectChange EffectChange::random() {
+  EffectChange change;
+  change._kind = Kind::Random;
+  return change;
+}
+
+// Consumes a decimal number at the start of str; false if there is none or it does not fit an EffectIndex
+static bool parseIndex(std::string_view& str, EffectIndex& value) {
+  size_t length = 0;
+  uint32_t number = 0;
+  while (length < str.size() && str[length] >= '0' && str[length] <= '9') {
+    number = number * 10 + (str[length] - '0');
+    if (number > UINT16_MAX) return false;
+    length++;
+  }
+  if (length == 0) return false;
+  value = number;
+  str.remove_prefix(length);
+  return true;
+}
+
+// Parses a whole step: ["w"] "~" ["-"] [number] into steps (signed), wrapAtEnd ("w" prefix) and single (no number)
+static bool parseStep(std::string_view str, int& steps, bool& wrapAtEnd, bool& single) {
+  wrapAtEnd = false;
+  if (!str.empty() && str[0] == 'w') { wrapAtEnd = true; str.remove_prefix(1); }
+  if (str.empty() || str[0] != '~') return false;
+  str.remove_prefix(1);
+  bool backward = !str.empty() && str[0] == '-';
+  if (backward) str.remove_prefix(1);
+  single = str.empty();
+  EffectIndex count = 1;
+  if (!single && (!parseIndex(str, count) || !str.empty())) return false;
+  steps = backward ? -(int)count : (int)count;
+  return true;
+}
+
+std::optional<EffectChange> EffectChange::fromExpression(std::string_view str) {
+  EffectChange change;
+  if (str == "r") return random();
+  if (str.empty()) return std::nullopt;
+  if (str[0] >= '0' && str[0] <= '9') {
+    EffectIndex first;
+    if (!parseIndex(str, first)) return std::nullopt;
+    if (str.empty()) return absolute(first);                  // N
+    if (str[0] != '~') return std::nullopt;
+    str.remove_prefix(1);
+    EffectIndex last;
+    if (!parseIndex(str, last)) return std::nullopt;          // X~Y...
+    change._inRange = true;
+    change._first = first;
+    change._last = last;
+    if (str == "r") {                                         // X~Yr
+      change._kind = Kind::Random;
+      return change;
+    }
+  }
+  bool wrapAtEnd, single;
+  if (!parseStep(str, change._steps, wrapAtEnd, single)) return std::nullopt;
+  change._kind = Kind::Step;
+  change._stepMode = single ? StepMode::Cycle : (wrapAtEnd ? StepMode::WrapAtEnd : StepMode::Stop);
+  return change;
+}
+
+EffectChange EffectChange::fromString(std::string_view str) {
+  if (str.empty()) return EffectChange();
+  return fromExpression(str).value_or(absolute(FX_MODE_STATIC));
+}
+
+EffectRef EffectChange::apply(EffectRef current) const {
+  switch (_kind) {
+    case Kind::None:     return current;
+    case Kind::Absolute: return EffectRef((unsigned)_index);
+    default: break;
+  }
+  // candidates: the existing effects (in index order), or those with index in [_first, _last]
+  auto isCandidate = [this](EffectIndex index) { return !_inRange || (index >= _first && index <= _last); };
+  int count = 0, position = -1;  // number of candidates; position of current among them (-1: not a candidate)
+  for (auto effect = Effects::all().begin(), end = Effects::all().end(); effect != end; ++effect) {
+    if (!isCandidate(effect.index())) continue;
+    if (*effect == current.get()) position = count;
+    count++;
+  }
+  if (count == 0) return current;  // empty range: no change
+  int target;
+  if (_kind == Kind::Random) {
+    target = hw_random16(count);
+  } else if (_steps == 0) {
+    return current;
+  } else if (position < 0) {
+    target = (_steps > 0) ? 0 : count - 1;  // from outside the range: its first / last effect
+  } else if (_stepMode == StepMode::Cycle) {
+    target = (position + _steps % count + count) % count;
+  } else if (_stepMode == StepMode::WrapAtEnd && _steps > 0 && position == count - 1) {
+    target = 0;
+  } else if (_stepMode == StepMode::WrapAtEnd && _steps < 0 && position == 0) {
+    target = count - 1;
+  } else {
+    int reached = position + _steps;  // Stop (and WrapAtEnd away from the ends): stop at the first / last effect
+    target = (reached < 0) ? 0 : (reached >= count ? count - 1 : reached);
+  }
+  for (auto effect = Effects::all().begin(), end = Effects::all().end(); effect != end; ++effect) {
+    if (isCandidate(effect.index()) && target-- == 0) return *effect;
+  }
+  return current;
+}
+
+void convertFromJson(JsonVariantConst src, EffectChange& dst) {
+  if (src.is<JsonInteger>()) {
+    JsonInteger number = src.as<JsonInteger>();
+    if (number >= 0) dst = EffectChange::absolute(number > UINT16_MAX ? EFFECT_INDEX_NONE : number);  // too large: no such effect (Solid)
+    else dst = EffectChange();  // negative: no change (e.g. {"fx":-1})
+  } else if (src.is<JsonUInt>()) {
+    dst = EffectChange::absolute(EFFECT_INDEX_NONE);  // beyond JsonInteger: no such effect (Solid)
+  } else if (src.is<const char*>()) {
+    const char* str = src.as<const char*>();
+    dst = EffectChange::fromString(std::string_view(str, strlen(str)));
+  } else {
+    dst = EffectChange();
+  }
+}
+
+bool canConvertFromJson(JsonVariantConst src, const EffectChange&) {
+  return src.is<JsonInteger>() || src.is<JsonUInt>() || src.is<const char*>();
+}
+
+
+/*
  * Compile-time checks of EffectRef's conversions and operators (FX.h): what old code that held an effect
  * index may still do, and what must not compile. They must hold under C++17 (ESP8266) and C++20 (ESP32).
  */

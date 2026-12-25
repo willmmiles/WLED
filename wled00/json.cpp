@@ -285,10 +285,10 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  byte fx = seg.mode.coreIndex(); // getVal() works on a byte
-  if (getVal(elem["fx"], fx, 0, wled::Effects::getHighestIndex() + 1)) {
+  wled::EffectChange effectChange = elem["fx"].as<wled::EffectChange>();
+  if (!effectChange.isNone()) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
-    wled::EffectRef effect = wled::Effects::fromIndex(fx); // Solid if there is no such effect
+    wled::EffectRef effect = effectChange.apply(seg.mode);
     if (effect != seg.mode) seg.setMode(effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
 
