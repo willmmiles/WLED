@@ -110,11 +110,12 @@ static const char _data_FX_MODE_PSCOMET[] PROGMEM = "PS Comet@Falling Speed,Come
 //  UserMod Class  //
 /////////////////////
 
+// Effects registered at compile time (in flash, no RAM); their indices follow link order
+REGISTER_EFFECT(effect_mode_pscomet, &mode_pscomet, _data_FX_MODE_PSCOMET);
+
 class PSCometUsermod : public Usermod {
  public:
-  void setup() override {
-    wled::Effects::addEffect(_data_FX_MODE_PSCOMET, &mode_pscomet);
-  }
+  void setup() override {}  // the effect is registered at compile time (REGISTER_EFFECT, above)
 
   void loop() override {}
 };

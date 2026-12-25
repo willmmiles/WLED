@@ -296,6 +296,60 @@ void mode_Rotating_Blob() {
 }
 
 
+// Effects registered at compile time (in flash, no RAM); their indices follow link order
+REGISTER_EFFECT(effect_mode_Module_Experiment10, &mode_Module_Experiment10, _data_FX_mode_Module_Experiment10);
+REGISTER_EFFECT(effect_mode_Module_Experiment9, &mode_Module_Experiment9, _data_FX_mode_Module_Experiment9);
+REGISTER_EFFECT(effect_mode_Module_Experiment8, &mode_Module_Experiment8, _data_FX_mode_Module_Experiment8);
+REGISTER_EFFECT(effect_mode_Module_Experiment7, &mode_Module_Experiment7, _data_FX_mode_Module_Experiment7);
+REGISTER_EFFECT(effect_mode_Module_Experiment6, &mode_Module_Experiment6, _data_FX_mode_Module_Experiment6);
+REGISTER_EFFECT(effect_mode_Module_Experiment5, &mode_Module_Experiment5, _data_FX_mode_Module_Experiment5);
+REGISTER_EFFECT(effect_mode_Module_Experiment4, &mode_Module_Experiment4, _data_FX_mode_Module_Experiment4);
+REGISTER_EFFECT(effect_mode_Zoom2, &mode_Zoom2, _data_FX_mode_Zoom2);
+REGISTER_EFFECT(effect_mode_Module_Experiment3, &mode_Module_Experiment3, _data_FX_mode_Module_Experiment3);
+REGISTER_EFFECT(effect_mode_Module_Experiment2, &mode_Module_Experiment2, _data_FX_mode_Module_Experiment2);
+REGISTER_EFFECT(effect_mode_Module_Experiment1, &mode_Module_Experiment1, _data_FX_mode_Module_Experiment1);
+REGISTER_EFFECT(effect_mode_Parametric_Water, &mode_Parametric_Water, _data_FX_mode_Parametric_Water);
+REGISTER_EFFECT(effect_mode_Water, &mode_Water, _data_FX_mode_Water);
+REGISTER_EFFECT(effect_mode_Complex_Kaleido_6, &mode_Complex_Kaleido_6, _data_FX_mode_Complex_Kaleido_6);
+REGISTER_EFFECT(effect_mode_Complex_Kaleido_5, &mode_Complex_Kaleido_5, _data_FX_mode_Complex_Kaleido_5);
+REGISTER_EFFECT(effect_mode_Complex_Kaleido_4, &mode_Complex_Kaleido_4, _data_FX_mode_Complex_Kaleido_4);
+REGISTER_EFFECT(effect_mode_Complex_Kaleido_3, &mode_Complex_Kaleido_3, _data_FX_mode_Complex_Kaleido_3);
+REGISTER_EFFECT(effect_mode_Complex_Kaleido_2, &mode_Complex_Kaleido_2, _data_FX_mode_Complex_Kaleido_2);
+REGISTER_EFFECT(effect_mode_Complex_Kaleido, &mode_Complex_Kaleido, _data_FX_mode_Complex_Kaleido);
+REGISTER_EFFECT(effect_mode_SM10, &mode_SM10, _data_FX_mode_SM10);
+REGISTER_EFFECT(effect_mode_SM9, &mode_SM9, _data_FX_mode_SM9);
+REGISTER_EFFECT(effect_mode_SM8, &mode_SM8, _data_FX_mode_SM8);
+// REGISTER_EFFECT(effect_mode_SM7, &mode_SM7, _data_FX_mode_SM7);
+REGISTER_EFFECT(effect_mode_SM6, &mode_SM6, _data_FX_mode_SM6);
+REGISTER_EFFECT(effect_mode_SM5, &mode_SM5, _data_FX_mode_SM5);
+REGISTER_EFFECT(effect_mode_SM4, &mode_SM4, _data_FX_mode_SM4);
+REGISTER_EFFECT(effect_mode_SM3, &mode_SM3, _data_FX_mode_SM3);
+REGISTER_EFFECT(effect_mode_SM2, &mode_SM2, _data_FX_mode_SM2);
+REGISTER_EFFECT(effect_mode_SM1, &mode_SM1, _data_FX_mode_SM1);
+REGISTER_EFFECT(effect_mode_Big_Caleido, &mode_Big_Caleido, _data_FX_mode_Big_Caleido);
+REGISTER_EFFECT(effect_mode_RGB_Blobs5, &mode_RGB_Blobs5, _data_FX_mode_RGB_Blobs5);
+REGISTER_EFFECT(effect_mode_RGB_Blobs4, &mode_RGB_Blobs4, _data_FX_mode_RGB_Blobs4);
+REGISTER_EFFECT(effect_mode_RGB_Blobs3, &mode_RGB_Blobs3, _data_FX_mode_RGB_Blobs3);
+REGISTER_EFFECT(effect_mode_RGB_Blobs2, &mode_RGB_Blobs2, _data_FX_mode_RGB_Blobs2);
+REGISTER_EFFECT(effect_mode_RGB_Blobs, &mode_RGB_Blobs, _data_FX_mode_RGB_Blobs);
+REGISTER_EFFECT(effect_mode_Polar_Waves, &mode_Polar_Waves, _data_FX_mode_Polar_Waves);
+REGISTER_EFFECT(effect_mode_Slow_Fade, &mode_Slow_Fade, _data_FX_mode_Slow_Fade);
+REGISTER_EFFECT(effect_mode_Zoom, &mode_Zoom, _data_FX_mode_Zoom);
+REGISTER_EFFECT(effect_mode_Hot_Blob, &mode_Hot_Blob, _data_FX_mode_Hot_Blob);
+REGISTER_EFFECT(effect_mode_Spiralus2, &mode_Spiralus2, _data_FX_mode_Spiralus2);
+REGISTER_EFFECT(effect_mode_Spiralus, &mode_Spiralus, _data_FX_mode_Spiralus);
+REGISTER_EFFECT(effect_mode_Yves, &mode_Yves, _data_FX_mode_Yves);
+REGISTER_EFFECT(effect_mode_Scaledemo1, &mode_Scaledemo1, _data_FX_mode_Scaledemo1);
+REGISTER_EFFECT(effect_mode_Lava1, &mode_Lava1, _data_FX_mode_Lava1);
+REGISTER_EFFECT(effect_mode_Caleido3, &mode_Caleido3, _data_FX_mode_Caleido3);
+REGISTER_EFFECT(effect_mode_Caleido2, &mode_Caleido2, _data_FX_mode_Caleido2);
+REGISTER_EFFECT(effect_mode_Caleido1, &mode_Caleido1, _data_FX_mode_Caleido1);
+REGISTER_EFFECT(effect_mode_Distance_Experiment, &mode_Distance_Experiment, _data_FX_mode_Distance_Experiment);
+REGISTER_EFFECT(effect_mode_Center_Field, &mode_Center_Field, _data_FX_mode_Center_Field);
+REGISTER_EFFECT(effect_mode_Waves, &mode_Waves, _data_FX_mode_Waves);
+REGISTER_EFFECT(effect_mode_Chasing_Spirals, &mode_Chasing_Spirals, _data_FX_mode_Chasing_Spirals);
+REGISTER_EFFECT(effect_mode_Rotating_Blob, &mode_Rotating_Blob, _data_FX_mode_Rotating_Blob);
+
 class AnimartrixUsermod : public Usermod {
   protected:
 	bool enabled = false; //WLEDMM
@@ -312,60 +366,6 @@ class AnimartrixUsermod : public Usermod {
 	
 
     void setup() {
-
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment10, &mode_Module_Experiment10);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment9, &mode_Module_Experiment9);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment8, &mode_Module_Experiment8);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment7, &mode_Module_Experiment7);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment6, &mode_Module_Experiment6);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment5, &mode_Module_Experiment5);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment4, &mode_Module_Experiment4);
-      wled::Effects::addEffect(_data_FX_mode_Zoom2, &mode_Zoom2);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment3, &mode_Module_Experiment3);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment2, &mode_Module_Experiment2);
-      wled::Effects::addEffect(_data_FX_mode_Module_Experiment1, &mode_Module_Experiment1);
-      wled::Effects::addEffect(_data_FX_mode_Parametric_Water, &mode_Parametric_Water);
-      wled::Effects::addEffect(_data_FX_mode_Water, &mode_Water);
-      wled::Effects::addEffect(_data_FX_mode_Complex_Kaleido_6, &mode_Complex_Kaleido_6);
-      wled::Effects::addEffect(_data_FX_mode_Complex_Kaleido_5, &mode_Complex_Kaleido_5);
-      wled::Effects::addEffect(_data_FX_mode_Complex_Kaleido_4, &mode_Complex_Kaleido_4);
-      wled::Effects::addEffect(_data_FX_mode_Complex_Kaleido_3, &mode_Complex_Kaleido_3);
-      wled::Effects::addEffect(_data_FX_mode_Complex_Kaleido_2, &mode_Complex_Kaleido_2);
-      wled::Effects::addEffect(_data_FX_mode_Complex_Kaleido, &mode_Complex_Kaleido);
-      wled::Effects::addEffect(_data_FX_mode_SM10, &mode_SM10);
-      wled::Effects::addEffect(_data_FX_mode_SM9, &mode_SM9);
-      wled::Effects::addEffect(_data_FX_mode_SM8, &mode_SM8);
-      // Effects::addEffect(_data_FX_mode_SM7, &mode_SM7);
-      wled::Effects::addEffect(_data_FX_mode_SM6, &mode_SM6);
-      wled::Effects::addEffect(_data_FX_mode_SM5, &mode_SM5);
-      wled::Effects::addEffect(_data_FX_mode_SM4, &mode_SM4);
-      wled::Effects::addEffect(_data_FX_mode_SM3, &mode_SM3);
-      wled::Effects::addEffect(_data_FX_mode_SM2, &mode_SM2);
-      wled::Effects::addEffect(_data_FX_mode_SM1, &mode_SM1);
-      wled::Effects::addEffect(_data_FX_mode_Big_Caleido, &mode_Big_Caleido);
-      wled::Effects::addEffect(_data_FX_mode_RGB_Blobs5, &mode_RGB_Blobs5);
-      wled::Effects::addEffect(_data_FX_mode_RGB_Blobs4, &mode_RGB_Blobs4);
-      wled::Effects::addEffect(_data_FX_mode_RGB_Blobs3, &mode_RGB_Blobs3);
-      wled::Effects::addEffect(_data_FX_mode_RGB_Blobs2, &mode_RGB_Blobs2);
-      wled::Effects::addEffect(_data_FX_mode_RGB_Blobs, &mode_RGB_Blobs);
-      wled::Effects::addEffect(_data_FX_mode_Polar_Waves, &mode_Polar_Waves);
-      wled::Effects::addEffect(_data_FX_mode_Slow_Fade, &mode_Slow_Fade);
-      wled::Effects::addEffect(_data_FX_mode_Zoom, &mode_Zoom);
-      wled::Effects::addEffect(_data_FX_mode_Hot_Blob, &mode_Hot_Blob);
-      wled::Effects::addEffect(_data_FX_mode_Spiralus2, &mode_Spiralus2);
-      wled::Effects::addEffect(_data_FX_mode_Spiralus, &mode_Spiralus);
-      wled::Effects::addEffect(_data_FX_mode_Yves, &mode_Yves);
-      wled::Effects::addEffect(_data_FX_mode_Scaledemo1, &mode_Scaledemo1);
-      wled::Effects::addEffect(_data_FX_mode_Lava1, &mode_Lava1);
-      wled::Effects::addEffect(_data_FX_mode_Caleido3, &mode_Caleido3);
-      wled::Effects::addEffect(_data_FX_mode_Caleido2, &mode_Caleido2);
-      wled::Effects::addEffect(_data_FX_mode_Caleido1, &mode_Caleido1);
-      wled::Effects::addEffect(_data_FX_mode_Distance_Experiment, &mode_Distance_Experiment);
-      wled::Effects::addEffect(_data_FX_mode_Center_Field, &mode_Center_Field);
-      wled::Effects::addEffect(_data_FX_mode_Waves, &mode_Waves);
-      wled::Effects::addEffect(_data_FX_mode_Chasing_Spirals, &mode_Chasing_Spirals);
-      wled::Effects::addEffect(_data_FX_mode_Rotating_Blob, &mode_Rotating_Blob);
-
       initDone = true;
     }
 

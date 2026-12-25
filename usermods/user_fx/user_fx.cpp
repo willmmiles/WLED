@@ -1618,29 +1618,28 @@ static const char _data_FX_MODE_2D_JACKOLANTERN[] PROGMEM = "Jack-o-Lantern@Mout
 //  UserMod Class  //
 /////////////////////
 
+// Effects registered at compile time (in flash, no RAM); their indices follow link order
+REGISTER_EFFECT(effect_mode_diffusionfire, &mode_diffusionfire, _data_FX_MODE_DIFFUSIONFIRE);
+REGISTER_EFFECT(effect_mode_spinning_wheel, &mode_spinning_wheel, _data_FX_MODE_SPINNINGWHEEL);
+REGISTER_EFFECT(effect_mode_2D_lavalamp, &mode_2D_lavalamp, _data_FX_MODE_2D_LAVALAMP);
+REGISTER_EFFECT(effect_mode_2D_magma, &mode_2D_magma, _data_FX_MODE_2D_MAGMA);
+REGISTER_EFFECT(effect_mode_ants, &mode_ants, _data_FX_MODE_ANTS);
+REGISTER_EFFECT(effect_mode_2D_perlinscape, &mode_2D_perlinscape, _data_FX_MODE_2D_PERLINSCAPE);
+REGISTER_EFFECT(effect_mode_dissolveplus, &mode_dissolveplus, _data_FX_MODE_DISSOLVEPLUS);
+REGISTER_EFFECT(effect_mode_2D_jackolantern, &mode_2D_jackolantern, _data_FX_MODE_2D_JACKOLANTERN);
+
+////////////////////////////////////////
+//  add your effect function(s) here  //
+////////////////////////////////////////
+
+// REGISTER_EFFECT(effect_mode_your_effect, &mode_your_effect, _data_FX_MODE_YOUR_EFFECT);
+// REGISTER_EFFECT(effect_mode_your_effect2, &mode_your_effect2, _data_FX_MODE_YOUR_EFFECT2);
+// REGISTER_EFFECT(effect_mode_your_effect3, &mode_your_effect3, _data_FX_MODE_YOUR_EFFECT3);
+
 class UserFxUsermod : public Usermod {
  private:
  public:
-  void setup() override {
-    wled::Effects::addEffect(_data_FX_MODE_DIFFUSIONFIRE, &mode_diffusionfire);
-    wled::Effects::addEffect(_data_FX_MODE_SPINNINGWHEEL, &mode_spinning_wheel);
-    wled::Effects::addEffect(_data_FX_MODE_2D_LAVALAMP, &mode_2D_lavalamp);
-    wled::Effects::addEffect(_data_FX_MODE_2D_MAGMA, &mode_2D_magma);
-    wled::Effects::addEffect(_data_FX_MODE_ANTS, &mode_ants);
-    wled::Effects::addEffect(_data_FX_MODE_2D_PERLINSCAPE, &mode_2D_perlinscape);
-    wled::Effects::addEffect(_data_FX_MODE_DISSOLVEPLUS, &mode_dissolveplus);
-    wled::Effects::addEffect(_data_FX_MODE_2D_JACKOLANTERN, &mode_2D_jackolantern);
-
-    ////////////////////////////////////////
-    //  add your effect function(s) here  //
-    ////////////////////////////////////////
-
-    // the effect's index is assigned when adding the effect
-
-    // Effects::addEffect(_data_FX_MODE_YOUR_EFFECT, &mode_your_effect);
-    // Effects::addEffect(_data_FX_MODE_YOUR_EFFECT2, &mode_your_effect2);
-    // Effects::addEffect(_data_FX_MODE_YOUR_EFFECT3, &mode_your_effect3);
-  }
+  void setup() override {}  // the effects are registered at compile time (REGISTER_EFFECT, above)
 
 
   ///////////////////////////////////////////////////////////////////////////////////////////////
