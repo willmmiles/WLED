@@ -55,8 +55,25 @@ EffectIndex Effects::getHighestIndex() {
   return list.empty() ? MODE_COUNT - 1 : RUNTIME_INDEX_BASE + list.size() - 1;
 }
 
+const Effect* Effects::find(std::string_view name) {
+  if (name.empty()) return nullptr;
+  for (const Effect* effect : all()) {
+    const char* data = effect->data;  // compared in place: reject on the first character, then the rest, then the end of the name
+    if (data[0] != name[0]) continue;
+    size_t i = 1;
+    while (i < name.size() && data[i] != '\0' && data[i] == name[i]) i++;
+    if (i == name.size() && (data[i] == '@' || data[i] == '\0')) return effect;
+  }
+  return nullptr;
+}
+
 const Effect* Effects::addEffect(const Effect* effect) {
   if (!effect || !effect->data || !effect->fcn) return nullptr;
+  std::string_view name = effect->name();
+  if (name.empty() || EffectChange::fromExpression(name) || find(name)) {  // names identify effects: they must be unique and unambiguous
+    DEBUG_PRINTF_P(PSTR("WARNING: invalid or duplicate effect name, could not add effect: %s\n"), effect->data);
+    return nullptr;
+  }
   auto& list = runtimeEffects();
   if (RUNTIME_INDEX_BASE + list.size() >= UINT16_MAX) {  // indices must fit an EffectIndex (and leave UINT16_MAX unused, so loops up to the highest index end)
     DEBUG_PRINTF_P(PSTR("WARNING: effect list full, could not add effect: %s\n"), effect->data);
@@ -115,12 +132,6 @@ Effects::Iterator Effects::Range::end() const { return Iterator(MODE_COUNT + run
  * Effect metadata accessors
  * data is in flash; on ESP8266 the byte reads below rely on the unaligned/byte access exception handler.
  */
-
-std::string_view Effect::name() const {
-  size_t length = 0;
-  while (data[length] != '\0' && data[length] != '@') length++;
-  return std::string_view(data, length);
-}
 
 std::string_view Effect::sliderLabel(unsigned slider) const {
   // slider labels are the comma-separated list between '@' and the first ';'
@@ -207,76 +218,6 @@ int operator-(EffectRef a, EffectRef b) {
 /*
  * EffectChange
  */
-
-EffectChange EffectChange::absolute(EffectIndex index) {
-  EffectChange change;
-  change._kind = Kind::Absolute;
-  change._index = index;
-  return change;
-}
-
-EffectChange EffectChange::random() {
-  EffectChange change;
-  change._kind = Kind::Random;
-  return change;
-}
-
-// Consumes a decimal number at the start of str; false if there is none or it does not fit an EffectIndex
-static bool parseIndex(std::string_view& str, EffectIndex& value) {
-  size_t length = 0;
-  uint32_t number = 0;
-  while (length < str.size() && str[length] >= '0' && str[length] <= '9') {
-    number = number * 10 + (str[length] - '0');
-    if (number > UINT16_MAX) return false;
-    length++;
-  }
-  if (length == 0) return false;
-  value = number;
-  str.remove_prefix(length);
-  return true;
-}
-
-// Parses a whole step: ["w"] "~" ["-"] [number] into steps (signed), wrapAtEnd ("w" prefix) and single (no number)
-static bool parseStep(std::string_view str, int& steps, bool& wrapAtEnd, bool& single) {
-  wrapAtEnd = false;
-  if (!str.empty() && str[0] == 'w') { wrapAtEnd = true; str.remove_prefix(1); }
-  if (str.empty() || str[0] != '~') return false;
-  str.remove_prefix(1);
-  bool backward = !str.empty() && str[0] == '-';
-  if (backward) str.remove_prefix(1);
-  single = str.empty();
-  EffectIndex count = 1;
-  if (!single && (!parseIndex(str, count) || !str.empty())) return false;
-  steps = backward ? -(int)count : (int)count;
-  return true;
-}
-
-std::optional<EffectChange> EffectChange::fromExpression(std::string_view str) {
-  EffectChange change;
-  if (str == "r") return random();
-  if (str.empty()) return std::nullopt;
-  if (str[0] >= '0' && str[0] <= '9') {
-    EffectIndex first;
-    if (!parseIndex(str, first)) return std::nullopt;
-    if (str.empty()) return absolute(first);                  // N
-    if (str[0] != '~') return std::nullopt;
-    str.remove_prefix(1);
-    EffectIndex last;
-    if (!parseIndex(str, last)) return std::nullopt;          // X~Y...
-    change._inRange = true;
-    change._first = first;
-    change._last = last;
-    if (str == "r") {                                         // X~Yr
-      change._kind = Kind::Random;
-      return change;
-    }
-  }
-  bool wrapAtEnd, single;
-  if (!parseStep(str, change._steps, wrapAtEnd, single)) return std::nullopt;
-  change._kind = Kind::Step;
-  change._stepMode = single ? StepMode::Cycle : (wrapAtEnd ? StepMode::WrapAtEnd : StepMode::Stop);
-  return change;
-}
 
 EffectChange EffectChange::fromString(std::string_view str) {
   if (str.empty()) return EffectChange();

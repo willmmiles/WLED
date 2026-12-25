@@ -396,7 +396,11 @@ struct Effect {
   constexpr Effect() : data(nullptr), fcn(nullptr) {}  // empty core table slot
   constexpr Effect(const char *data_, effect_function fcn_) : data(data_), fcn(fcn_) {}
 
-  std::string_view name() const;                        // effect name (up to the '@')
+  constexpr std::string_view name() const {             // effect name (up to the '@')
+    size_t length = 0;
+    while (data[length] != '\0' && data[length] != '@') length++;
+    return std::string_view(data, length);
+  }
   std::string_view sliderLabel(unsigned slider) const;  // slider label as written: "!" for the standard label, "" if the slider is unused
   int defaultValue(std::string_view key) const;         // default from the last metadata section (e.g. "sx", "m12"), or -1 if none
 };
@@ -412,7 +416,10 @@ namespace Effects {
   const Effect *fromIndex(EffectIndex index);  // effect at an index; a missing core index gives the next core effect; nullptr if none
   EffectIndex indexOf(const Effect *effect);   // index of an effect in the list
   EffectIndex getHighestIndex();               // highest index in use
-  const Effect *addEffect(const Effect *effect);                   // adds a statically allocated effect; returns it, or nullptr if the list is full
+  const Effect *find(std::string_view name);   // effect with exactly this name (case-sensitive); nullptr if none
+  // Adding an effect fails (nullptr) if its name is empty, is an effect expression (see EffectChange), or is
+  // already in use, or if the list is full
+  const Effect *addEffect(const Effect *effect);                   // adds a statically allocated effect; returns it, or nullptr on failure
   const Effect *addEffect(const char *data, effect_function fcn);  // adds an effect (data must stay valid); returns it, or nullptr on failure
   const char *standardSliderLabel(unsigned slider);                // label shown for a "!" slider
 
@@ -529,13 +536,87 @@ class EffectChange {
   EffectIndex _first = 0, _last = 0;
  public:
   constexpr EffectChange() = default;  // no change
-  static EffectChange absolute(EffectIndex index);        // the effect at an index (index rule)
-  static EffectChange random();                           // a random effect
-  static std::optional<EffectChange> fromExpression(std::string_view str);  // an effect expression; nullopt if str is not one
+  static constexpr EffectChange absolute(EffectIndex index);  // the effect at an index (index rule)
+  static constexpr EffectChange random();                     // a random effect
+  static constexpr std::optional<EffectChange> fromExpression(std::string_view str);  // an effect expression; nullopt if str is not one
   static EffectChange fromString(std::string_view str);   // any string input: "" is no change, an expression, else Solid
   bool isNone() const { return _kind == Kind::None; }
   EffectRef apply(EffectRef current) const;               // the effect this change selects for a segment showing current
+ private:
+  static constexpr bool parseIndex(std::string_view &str, EffectIndex &value);
+  static constexpr bool parseStep(std::string_view str, int &steps, bool &wrapAtEnd, bool &single);
 };
+
+// constexpr so that core effect names can be checked against the naming rule at compile time (FX.cpp)
+constexpr EffectChange EffectChange::absolute(EffectIndex index) {
+  EffectChange change;
+  change._kind = Kind::Absolute;
+  change._index = index;
+  return change;
+}
+
+constexpr EffectChange EffectChange::random() {
+  EffectChange change;
+  change._kind = Kind::Random;
+  return change;
+}
+
+// Consumes a decimal number at the start of str; false if there is none or it does not fit an EffectIndex
+constexpr bool EffectChange::parseIndex(std::string_view &str, EffectIndex &value) {
+  size_t length = 0;
+  uint32_t number = 0;
+  while (length < str.size() && str[length] >= '0' && str[length] <= '9') {
+    number = number * 10 + (str[length] - '0');
+    if (number > UINT16_MAX) return false;
+    length++;
+  }
+  if (length == 0) return false;
+  value = number;
+  str.remove_prefix(length);
+  return true;
+}
+
+// Parses a whole step: ["w"] "~" ["-"] [number] into steps (signed), wrapAtEnd ("w" prefix) and single (no number)
+constexpr bool EffectChange::parseStep(std::string_view str, int &steps, bool &wrapAtEnd, bool &single) {
+  wrapAtEnd = false;
+  if (!str.empty() && str[0] == 'w') { wrapAtEnd = true; str.remove_prefix(1); }
+  if (str.empty() || str[0] != '~') return false;
+  str.remove_prefix(1);
+  bool backward = !str.empty() && str[0] == '-';
+  if (backward) str.remove_prefix(1);
+  single = str.empty();
+  EffectIndex count = 1;
+  if (!single && (!parseIndex(str, count) || !str.empty())) return false;
+  steps = backward ? -(int)count : (int)count;
+  return true;
+}
+
+constexpr std::optional<EffectChange> EffectChange::fromExpression(std::string_view str) {
+  EffectChange change;
+  if (str == "r") return random();
+  if (str.empty()) return std::nullopt;
+  if (str[0] >= '0' && str[0] <= '9') {
+    EffectIndex first = 0;
+    if (!parseIndex(str, first)) return std::nullopt;
+    if (str.empty()) return absolute(first);                  // N
+    if (str[0] != '~') return std::nullopt;
+    str.remove_prefix(1);
+    EffectIndex last = 0;
+    if (!parseIndex(str, last)) return std::nullopt;          // X~Y...
+    change._inRange = true;
+    change._first = first;
+    change._last = last;
+    if (str == "r") {                                         // X~Yr
+      change._kind = Kind::Random;
+      return change;
+    }
+  }
+  bool wrapAtEnd = false, single = false;
+  if (!parseStep(str, change._steps, wrapAtEnd, single)) return std::nullopt;
+  change._kind = Kind::Step;
+  change._stepMode = single ? StepMode::Cycle : (wrapAtEnd ? StepMode::WrapAtEnd : StepMode::Stop);
+  return change;
+}
 
 // JSON input: a non-negative number selects by index, a string goes through EffectChange::fromString();
 // anything else (missing, null, negative, float, bool) is no change
