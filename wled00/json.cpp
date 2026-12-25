@@ -23,7 +23,7 @@ namespace {
     uint16_t startY;
     uint16_t stopY;
     uint16_t options;
-    uint8_t  mode;
+    wled::EffectRef mode;
     uint8_t  palette;
     uint8_t  opacity;
     uint8_t  speed;
@@ -285,10 +285,11 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  byte fx = seg.mode;
+  byte fx = seg.mode.coreIndex(); // getVal() works on a byte
   if (getVal(elem["fx"], fx, 0, wled::Effects::getHighestIndex() + 1)) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
-    if (fx != seg.mode) seg.setMode(fx, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
+    wled::EffectRef effect = wled::Effects::fromIndex(fx); // Solid if there is no such effect
+    if (effect != seg.mode) seg.setMode(effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
 
   getVal(elem["sx"], seg.speed);

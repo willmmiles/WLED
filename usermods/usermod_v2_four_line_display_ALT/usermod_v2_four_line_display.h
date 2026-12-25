@@ -105,7 +105,7 @@ class FourLineDisplayUsermod : public Usermod {
       uint8_t knownBrightness = 0;
       uint8_t knownEffectSpeed = 0;
       uint8_t knownEffectIntensity = 0;
-      uint8_t knownMode = 0;
+      wled::EffectRef knownMode;
       uint8_t knownPalette = 0;
       uint8_t knownMinute = 99;
       uint8_t knownHour = 99;
@@ -174,6 +174,9 @@ class FourLineDisplayUsermod : public Usermod {
        * Enable sleep (turn the display off) or clock mode.
        */
       void sleepOrClock(bool enabled);
+
+      // Display an effect or palette name (lineBuffer, printedChars long; modified) on a row
+      void showName(char *lineBuffer, unsigned printedChars, uint8_t row);
   
     public:
   
@@ -216,7 +219,8 @@ class FourLineDisplayUsermod : public Usermod {
   
       //Display the current effect or palette (desiredEntry)
       // on the appropriate line (row).
-      void showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row);  // qstring: JSON_palette_names, or nullptr for an effect
+      void showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row);  // a palette (qstring: JSON_palette_names)
+      void showCurrentEffect(wled::EffectRef effect, uint8_t row);
   
       /**
        * If there screen is off or in clock is displayed,
