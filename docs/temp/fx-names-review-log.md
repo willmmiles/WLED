@@ -444,3 +444,23 @@ Other RAM effects: `Segment` +4 bytes each; usermod effects registered with `REG
 ### Final run
 
 Both boards on the series tip: `test_fx_names.py <ip> 10` (all stages), `test_fx_names_ui.js <ip> 8`, UDP sync — all pass.
+
+## Rework after the overnight run: "ef" instead of names in "fx" (2026-12-25)
+
+Backup of the state before this change: branch `fx-names-backup-pre-ef` (at ac2fad37f).
+
+Discussion with the user: python-wled (Home Assistant) translates effect indices to and from names internally and has no path to accept a name in `"fx"`; requiring the integration to update is not acceptable. Keeping `"fx"` as the index and adding a read-only name (option "C") was rejected: the goal is to banish indices from public APIs, and clients mapping indices to names themselves is the long-standing problem. Decision: a new two-letter key **`"ef"`** (short keys keep flash cost down) carries the name, in state and presets; `"fx"` is deprecated, kept as the index in live state for old clients, removed later. Precedence when both arrive and disagree: **the changed argument wins** (fingerprinting the effect list was judged too complex); the remaining edge case is documented together with the preferred protocol (send only `"ef"`).
+
+Implemented as fixup 343553aba and `amend!` 85f96a361 of commit 8 ("Add "ef": effects by name in state and presets"):
+- `serializeSegment()`: `root["ef"] = seg.mode` (the converter writes the name); `root["fx"] = seg.mode.index()` unless `forPreset`.
+- `deserializeSegment()`: `"ef"` and `"fx"` both through `EffectChange`; if both are present and `"ef"` doesn't change the effect but `"fx"` does, `"fx"` wins; otherwise `"ef"`.
+- index.js reads `i.ef` and sends `{"ef": name}`; pixelforge reads/sends `ef`.
+
+Tests (both boards, all stages): `/json/state`, `/json/si`, `/json`: `"ef"` is the name, `"fx"` the index; presets.json stores `"ef"` only and restores by name; `"ef"` accepts a name, an expression (`"~"`) and the array form; precedence: agree → that effect; stale echo (`"ef"` = current, `"fx"` changed) → `"fx"`; restore (both differ) → `"ef"`; relative `"fx":"~"` with an echoed `"ef"` steps; documented edge (`"ef"` current, stale `"fx"`) → `"fx"`. UI test: clicking sends `"ef"`, state shows both fields. npm test, usermods build pass.
+
+| Build | Flash | RAM |
+|---|---|---|
+| esp32dev_bench | 1,335,923 (+196) | 85,384 |
+| nodemcuv2_160_bench | 921,947 (+240) | 45,256 |
+
+Reviews (agent, CodeRabbit) of this change are deferred to the end, at the user's request.

@@ -265,12 +265,12 @@ Changes from today. JSON calls `getVal(elem["fx"], fx, 0, getModeCount())` ([jso
 ArduinoJson 6.18.1 (bundled) supports custom converters. Declared next to the types, in the `ArduinoJson` sense (found by ADL).
 
 ```cpp
-bool convertToJson(const EffectRef& src, JsonVariant dst);                 // "fx" output
-void convertFromJson(JsonVariantConst src, EffectChange& dst);             // "fx" input
+bool convertToJson(const EffectRef& src, JsonVariant dst);                 // "ef" output (the name)
+void convertFromJson(JsonVariantConst src, EffectChange& dst);             // "ef" / "fx" input
 bool canConvertFromJson(JsonVariantConst src, const EffectChange&);        // required by is<> and |
 ```
 
-- **Output:** `root["fx"] = seg.mode;` serializes the same everywhere (state, presets, usermods such as auto_save). It writes the index until commit 8, which changes only this converter (plus clients) to write the name. Must return `bool` (`Converter::toJson` returns it, ArduinoJson-v6.h:4116-4118). Names are written as `std::string_view` (they are not NUL-terminated); `ARDUINOJSON_ENABLE_STRING_VIEW` is on automatically under C++17. The string is copied into the document; string deduplication (on by default) keeps repeated names cheap.
+- **Output:** `root["ef"] = seg.mode;` writes the name everywhere (state, presets, usermods such as auto_save). Until commit 8 the converter wrote the index into `"fx"`; from commit 8 `"fx"` is written explicitly as `seg.mode.index()` (deprecated, not in presets). Must return `bool` (`Converter::toJson` returns it, ArduinoJson-v6.h:4116-4118). Names are written as `std::string_view` (they are not NUL-terminated); `ARDUINOJSON_ENABLE_STRING_VIEW` is on automatically under C++17. The string is copied into the document; string deduplication (on by default) keeps repeated names cheap.
 - **Input:** numbers, strings, arrays and objects are told apart in one place:
 
 | JSON value | `EffectChange` |
@@ -286,8 +286,9 @@ bool canConvertFromJson(JsonVariantConst src, const EffectChange&);        // re
 
 ## JSON API
 
-- **Output:** `"fx"` is always the effect **name**, in `/json/state` and in presets alike (written by the `EffectRef` converter). This is a breaking change for clients that read `"fx"` as an integer. It is accepted for 17.0. The change is loud and consistent: there is no case where `"fx"` is a number for some effects and a string for others.
-- **Input to `"fx"`:** see the converter table above.
+- **Output:** segments carry **`"ef"`, the effect name**, in `/json/state`, `/json/si`, `/json` and WebSocket state. Presets store only `"ef"`.
+- **`"fx"` is deprecated**: it keeps the effect **index** in live state output (not in presets), so clients that read it as a number (Home Assistant via python-wled, which maps indices to names internally and cannot accept a string `"fx"`) keep working. It is removed in a later breaking release. New clients use `"ef"` and need no index-to-name mapping (the long-standing problem of caching that mapping and falling out of step after a firmware change). Decided 2026-12-25; an earlier version of this design put the name into `"fx"` (breaking), see the review log.
+- **Input:** `"ef"` and `"fx"` both take the converter table above (name, expression, array, object; `"fx"` also an index). If a request has both and they disagree, **the one that changes the segment's effect wins**: a client that changed `"fx"` and echoed the `"ef"` it read gets its change; otherwise (e.g. restoring state saved on another build with a stale `"fx"` index) `"ef"` wins. Documented edge case: if `"ef"` names the current effect and a stale `"fx"` names another, `"fx"` wins. **Preferred protocol: name-aware clients send only `"ef"` and never echo `"fx"`.** (A fingerprint of the effect list would resolve the edge case exactly but was judged too complex.)
 - Steps, random and ranges work over existing effects, including usermod ones, not through `getVal()` byte arithmetic followed by `setMode()` skipping gaps forward. With the gap between the last core index and 256, the old arithmetic would trap `"~-"` and bias `"r"`.
 - `/json/effects`, `/json/fxdata` and `fxcount` keep their current meaning (an array by index, gaps shown as `RSVD`). They are kept as redundant compatibility APIs.
 - `/json/fxmap`: an object keyed by name, `{"<name>":{"info":"<data>","id":<index>}}`, with no gaps. The UI uses it.
@@ -324,9 +325,9 @@ In-tree usermods to port:
 
 Changelog and WLED-Docs PR items:
 
-- **`"fx"` output is a name** (breaking for integrations reading it as an integer).
+- **New `"ef"` (effect name) in state and presets; `"fx"` deprecated** (still the index in live state; presets store only `"ef"`). Document the preferred protocol (send only `"ef"`) and the precedence rule.
 - **Usermod effect indices change.** `addEffect()` no longer fills core gaps, and usermod indices start at 256. Existing `presets.json` entries that saved a usermod effect by number (in a core gap, or 223 and above) load a different effect, or Solid, after upgrading. Re-save those presets. Presets of core effects are unaffected.
-- **Downgrading to 16.x:** only presets written by 17.0 are affected; previously saved ones still hold numbers. 16.x reads a saved core effect name as Solid (up to 12 characters, through `atoi`) or ignores it (longer). Usermod names starting with `r` select a random effect there, with `~` a step, with digits that index.
+- **Downgrading to 16.x:** only presets written by 17.0 are affected; previously saved ones still hold numbers. 16.x ignores `"ef"`, so a preset written by 17.0 leaves the effect unchanged there (its other settings still apply).
 - **UDP sync and DMX reach core effects only.** On the same build, usermod effects that filled core gaps (about 20 on ESP8266 builds with `WLED_DISABLE_PARTICLESYSTEM2D`) could be synced and DMX-selected today; after this change they cannot. A 16.x receiver that gets 255 goes to Solid, so a mixed-version fleet switches to Solid when the sender runs a usermod effect. Syncing usermod effects needs the new sync protocol.
 - **`/json/effects`, `/json/fxdata`, `fxcount`** gain about 33 `RSVD` entries between the last core effect and index 256. WLED-Docs json-api.md:248 documents `fxcount` as a "byte"; update it.
 - **Effect expressions:** the stricter grammar and the fixes listed under `fromExpression()`; HTTP `FX=` gains ranges.
@@ -335,7 +336,7 @@ Changelog and WLED-Docs PR items:
 
 One PR for the whole sequence: the early commits only pay off at the end. Each commit adds a piece of the new API, moves every caller (core and in-tree usermods) to it, and removes what it replaces. No temporary scaffolding, and no API without callers: each piece lands in the commit that first uses it. Every commit builds.
 
-The PR description leads with the stability requirement (a preset naming "My Cool Effect" survives index changes; widening the id to `uint16_t` cannot do that), and presents commits 1-7 as steps toward commit 8. Commit 8, the wire break, is the likeliest place for a reviewer to want to cut the sequence.
+The PR description leads with the stability requirement (a preset naming "My Cool Effect" survives index changes; widening the id to `uint16_t` cannot do that), and presents commits 1-7 as steps toward commit 8 (`"ef"`). No commit breaks existing JSON clients; `"fx"` removal is a later release.
 
 1. **`Effect`, `EffectIndex` and the effect list.** `Effect` with its `std::string_view` accessors; the core table as one padded array of `Effect` with no `id`; the runtime list of `const Effect*`; `Effects::fromIndex()`, `addEffect()`, `getHighestIndex()` and `all()`. Moves all callers, including the six registration usermods and the name and slider display usermods. Removes `getModeData`, `getModeFn`, `getModeCount`, `strip.addEffect`, `JSON_mode_names`, `extractModeName`/`extractModeSlider`/`extractModeDefaults` by id, `getModeDataSrc`. `addEffect()` stops filling core gaps; runtime indices follow `MODE_COUNT`.
 2. **`EffectRef` for `Segment::mode`, `SegmentCopy::mode` and `effectCurrent`.** Construction, stepping, `==`/`!=`, `index()`/`coreIndex()`, the JSON output converter (still writing the index), and the overload test. `setMode()` takes an `EffectRef`; service, blend and transition code use the pointer. Fix the sites that stop compiling: UDP receive and DMX (through `fromIndex()`), preset fallback (`applyPresetWithFallback`, `presetFallback`, `presetWithFallback`), nightlight `colNlT`, `relativeChange`, button `%=`, `DEFAULT_MODE`, usermod byte copies; also xml.cpp printf and overlay.cpp `mode > 0`. The ordering operators and `a - b` land here too.
@@ -344,7 +345,7 @@ The PR description leads with the stability requirement (a preset naming "My Coo
 5. **Naming rule and uniqueness** in `Effects::addEffect()`: `Effects::find()`, `fromExpression()` for the rule, and the compile-time check of core names if feasible (declare the `_data_FX_*` strings `static constexpr … PROGMEM`, as `builtinFXList` already is, [FX.cpp:11571](../../wled00/FX.cpp#L11571); `createBuiltinFXTable()` calls a non-`constexpr` function on failure, which makes it a compile error); otherwise a boot-time check in debug builds.
 6. **Effect names accepted in input.** `EffectChange::fromString()` (name first, then expression), used by the JSON input converter and HTTP `FX=`; the array and object forms. IR, remote and MQTT get names through the same paths.
 7. **The UI uses `/json/fxmap`**, added in the same commit as its first caller.
-8. **Effects serialized by name (breaking).** The `EffectRef` output converter writes the name, in state and presets; the UI and pixelforge read names. Needs the release notes above and a WLED-Docs PR.
+8. **Add `"ef"`: effects by name in state and presets.** `"ef"` (name) in state and presets, `"fx"` deprecated (index in live state only), changed-argument precedence on input; the UI and pixelforge use `"ef"`. Needs the release notes above and a WLED-Docs PR.
 9. *(optional)* **Compatibility shim** for the removed C++ APIs.
 10. **Static usermod effect registration** (independent; described below).
 11. **Move usermods that register unconditionally** to static registration.
