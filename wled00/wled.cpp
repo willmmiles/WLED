@@ -225,6 +225,7 @@ void WLED::loop()
         DEBUG_PRINTF_P("Heap panic! Reset strip, reset connection\n");
         strip.~WS2812FX();      // deallocate strip and all its memory
         new(&strip) WS2812FX(); // re-create strip object, respecting current memory limits
+        strip.resetSegments();  // the new object has no segments, but there must always be at least one
         if (!Update.isRunning()) forceReconnect = true; // in case wifi is broken, make sure UI comes back, set disableForceReconnect = true to avert
         errorFlag = ERR_NORAM; // alert UI  TODO: make this a distinct error: strip reset
         break;

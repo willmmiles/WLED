@@ -2112,7 +2112,7 @@ void WS2812FX::setMainSegmentId(unsigned n) {
 }
 
 uint8_t WS2812FX::getLastActiveSegmentId() const {
-  for (size_t i = _segments.size() -1; i > 0; i--) {
+  for (size_t i = _segments.size(); i-- > 1; ) { // also safe without any segments
     if (_segments[i].isActive()) return i;
   }
   return 0;
